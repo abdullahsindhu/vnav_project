@@ -1,0 +1,20 @@
+# All paths and parameters of the project live in this one file.
+# Paths are relative to the repository root. Sections are added phase by phase.
+
+# ---------------------------------------------------------------------------
+# Phase 1 / Phase 3: calibration target
+# ---------------------------------------------------------------------------
+checkerboard:
+  # Number of INNER corners (columns, rows). 9 x 6 inner corners = 10 x 7 squares.
+  # One count is odd and the other even, so the pattern looks different when
+  # turned by 180 degrees and the corner order is never ambiguous.
+  inner_corners: [9, 6]
+
+  # One PDF is generated per entry (scripts/00_make_checkerboard.py).
+  targets:
+    - {paper: A4, square_mm: 25, file: calib/checkerboard_9x6_25mm_A4.pdf}
+    - {paper: A3, square_mm: 35, file: calib/checkerboard_9x6_35mm_A3.pdf}
+
+  # Fill these in after printing (see docs/RECORDING_PROTOCOL.md, section 5).
+  printed_paper: null          # A4 or A3: which target was actually used
+  measured_square_mm: null     # square side measured on the print with a ruler

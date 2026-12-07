@@ -1,0 +1,25 @@
+# Third-party sources and builds (rebuilt on every machine by setup/build_orbslam3.sh)
+third_party/
+
+# Raw recordings and extracted frames are large; they are copied between machines by hand
+data/raw/*
+data/processed/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+*.mp4
+*.MP4
+*.mov
+
+# ORB vocabulary (extracted by the build script)
+ORBvoc.txt
+ORBvoc.txt.tar.gz
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
