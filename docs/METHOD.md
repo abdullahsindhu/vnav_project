@@ -8,6 +8,7 @@ example uses assumed values, it says so.
 Contents so far:
 
 1. [Why the recording rules matter](#1-why-the-recording-rules-matter) (Phase 1)
+2. [The software we build, and how we know it works](#2-the-software-we-build-and-how-we-know-it-works) (Phase 2)
 
 ---
 
@@ -269,3 +270,102 @@ use the full minute the handout allows and make both legs of the L long.
   therefore of the estimated board-to-camera distances. The intrinsics do not
   depend on it (shown in Phase 3). We still record it, to keep the calibration
   report in true millimetres.
+
+---
+
+## 2. The software we build, and how we know it works
+
+### 2.1 What gets compiled
+
+ORB-SLAM3 is a C++ program built from source. `setup/build_orbslam3.sh` builds
+these pieces, in this order:
+
+| Piece | Where it comes from | What ORB-SLAM3 uses it for |
+|---|---|---|
+| Eigen 3.4 | apt | Vectors, matrices, quaternions. Header-only. |
+| OpenCV 4.6 | apt | Reading images, FAST corner detection, image pyramids, undistortion. |
+| Boost serialization | apt | Saving and loading maps. |
+| Pangolin v0.9.1 | built by us | The 3D viewer window (OpenGL). Not needed for the SLAM maths. |
+| DBoW2 | bundled with ORB-SLAM3 | Bag-of-words place recognition: relocalization and loop detection. |
+| g2o | bundled | Graph optimization: bundle adjustment and pose-graph optimization. |
+| Sophus | bundled, headers only | Rigid-body transforms as the Lie groups SO(3), SE(3), Sim(3). |
+| ORB vocabulary | bundled, 145 MB text file | The "dictionary" of visual words that DBoW2 uses. Trained offline by the authors, loaded at every start. |
+| `libORB_SLAM3.so` | built by us | The SLAM system itself. |
+| `mono_tum`, `mono_euroc` | built by us | Small example programs that feed images to the library and save the trajectory. |
+
+Everything is built inside `third_party/`. Nothing is installed into system
+folders, so deleting `third_party/` removes it all, and the same script
+rebuilds it on another machine. Compiled files are never copied between
+machines: they are built with `-march=native`, which means "use every
+instruction this CPU has", so they may not even run on a different CPU.
+
+### 2.2 The one change to ORB-SLAM3
+
+We change two lines of ORB-SLAM3's `CMakeLists.txt` so that it compiles as
+C++14 instead of C++11 (`setup/patches/orbslam3-01-cxx14.patch`). The reason is
+a version mismatch between two pieces of software written years apart:
+ORB-SLAM3's viewer includes Pangolin's header files, and current Pangolin
+headers use small library helpers (`std::decay_t`, `std::enable_if_t`) that
+only exist from C++14 on. No ORB-SLAM3 algorithm code is touched. The exact
+error and the alternatives are in `setup/patches/README.md`.
+
+### 2.3 The test on a public sequence
+
+Before trusting the build with our own video, we run it on a sequence where
+the true camera motion is known: **TUM RGB-D freiburg1_xyz**. A handheld camera
+is moved along the x, y and z axes over a desk for 26.6 s (798 images,
+640 x 480, 30 fps). The dataset includes a ground-truth trajectory measured by
+a motion-capture system. We use only the colour images, so this is the same
+monocular mode as our project.
+
+**The output file.** `mono_tum` saves `KeyFrameTrajectory.txt`. From
+`System::SaveKeyFrameTrajectoryTUM` in `src/System.cc`, each line is
+
+```
+timestamp  tx ty tz  qx qy qz qw
+```
+
+- `timestamp`: the image time in seconds, as given in the input (6 decimals).
+- `tx ty tz`: position of the camera centre in the SLAM world frame. The code
+  writes `Twc`, the camera-to-world transform (`pKF->GetPoseInverse()`), so
+  the translation part is directly the camera position.
+- `qx qy qz qw`: orientation as a unit quaternion, with the scalar part last.
+- One line per **keyframe**, not per image. Keyframes are the frames ORB-SLAM3
+  decides to keep in its map. (For our own data we use `mono_euroc`, which also
+  saves a pose for every tracked frame. Its format is checked in Phase 5.)
+
+**The comparison.** The SLAM positions are in an arbitrary frame and at an
+arbitrary scale (section 1.3), so they cannot be subtracted from the ground
+truth directly. `evo_ape --align --correct_scale` does what we will do
+ourselves with GPS in Phase 6:
+
+1. match each SLAM pose with the ground-truth pose of the same timestamp;
+2. find the scale $s$, rotation $R$ and translation $t$ that best map SLAM
+   positions onto ground-truth positions (Umeyama's method);
+3. report the remaining position error. This is the **absolute trajectory
+   error (ATE)**; evo calls it APE. Its RMSE is
+
+$$
+\text{RMSE} = \sqrt{\frac{1}{N}\sum_{i=1}^{N} \left\lVert\, y_i - (s\,R\,x_i + t) \,\right\rVert^2}
+$$
+
+with $x_i$ the SLAM positions and $y_i$ the ground-truth positions in metres.
+
+**Result** (three runs, 2026-12-11, numbers from `results/public_test/` and LOG.md):
+
+| Run | Maps created | Points in first map | Keyframes | Tracking lost | ATE RMSE | ATE max |
+|---|---|---|---|---|---|---|
+| 1 | 1 | 424 | 57 | no | 1.05 cm | 3.1 cm |
+| 2 | 1 | 424 | 53 | no | 0.94 cm | 3.4 cm |
+| 3 | 1 | 424 | 56 | no | 0.95 cm | 3.4 cm |
+
+An error of about 1 cm over a 26 s handheld sequence means the build works.
+The three runs differ slightly even though the input is identical. ORB-SLAM3
+runs tracking, mapping and loop closing in separate threads, and their timing
+relative to each other changes from run to run, which changes which frames
+become keyframes. This is why Phase 5 repeats every run several times and
+reports the spread.
+
+**Median tracking time** was 9 ms per frame, against 33 ms between frames at
+30 fps, so this machine tracks faster than real time. ORB-SLAM3 does all of
+this on the CPU. The graphics card only draws the viewer.

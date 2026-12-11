@@ -1,0 +1,13 @@
+# Written by setup/build_orbslam3.sh on 2026-12-11T06:06:22Z
+os:            Ubuntu 24.04.4 LTS
+kernel:        7.0.0-42-generic
+gcc:           13.3.0
+cmake:         3.28.3
+opencv (apt):  4.6.0
+eigen (apt):   3.4.0
+boost (apt):   1.83.0.1ubuntu2
+ffmpeg (apt):  7:6.1.1-3ubuntu5
+ORB_SLAM3:     4452a3c4ab75b1cde34e5505a36ec3f9edcdc4c4
+Pangolin:      v0.9.1 7364b59a58045d1c429b146e44f6f088fd1cc518
+patches:       orbslam3-01-cxx14.patch
+build jobs:    15

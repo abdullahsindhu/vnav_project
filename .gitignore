@@ -4,6 +4,7 @@ third_party/
 # Raw recordings and extracted frames are large; they are copied between machines by hand
 data/raw/*
 data/processed/*
+data/public/
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 *.mp4

@@ -1,0 +1,16 @@
+# Python packages for everything except ORB-SLAM3 itself.
+# Install with: bash setup/create_venv.sh
+# Versions are pinned to what was installed and tested on 2026-12-11 (Python 3.12.3).
+
+numpy==2.5.5
+scipy==1.18.1
+matplotlib==3.11.2
+PyYAML==6.0.4
+
+# OpenCV for calibration and frame handling. Kept on the 4.x series, the same
+# major version as the system OpenCV that ORB-SLAM3 links against (4.6 on
+# Ubuntu 24.04). "headless" = no GUI windows, which we do not use.
+opencv-python-headless==4.14.0.94
+
+pymap3d==3.2.0   # WGS-84 latitude/longitude -> local East-North-Up metres
+evo==1.38.3      # trajectory evaluation, used to cross-check our own alignment

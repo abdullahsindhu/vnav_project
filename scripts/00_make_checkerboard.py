@@ -62,7 +62,9 @@ def main():
         fig = draw_checkerboard(target["paper"], target["square_mm"], inner_cols, inner_rows)
         out = REPO_ROOT / target["file"]
         out.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(out)  # no bbox_inches="tight": that would change the page size
+        # No bbox_inches="tight": that would change the page size.
+        # CreationDate=None keeps the file identical from run to run.
+        fig.savefig(out, metadata={"CreationDate": None})
         plt.close(fig)
         print(f"wrote {out.relative_to(REPO_ROOT)}")
 
