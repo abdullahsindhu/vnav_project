@@ -274,3 +274,126 @@ tracked to the end (last keyframe 0.07 s before the last image) and wrote
 - Open: WSL rebuild test (recommended now rather than in Phase 8); "Focus
   Infinity" confirmation; whether to patch the exit crash (only matters if we
   want the viewer).
+
+---
+
+## 2026-12-11 (laptop): repo synced, WSL prepared, calibration videos in, Phase 3 scripts written
+
+Work moved to the Windows laptop (16 GB RAM, 8 threads, WSL2 with Ubuntu-24.04).
+
+### Done
+
+- Pulled the Phase 2 commit (`abb8c71`) into the Windows checkout.
+- WSL: cloned the repo to `~/vnav_project` (from the Windows checkout, origin
+  set to GitHub), set the git identity, and pointed WSL git at the Windows Git
+  Credential Manager so the private repo works without prompts. Fetched the
+  ORB-SLAM3 and Pangolin sources with `bash setup/build_orbslam3.sh fetch`.
+  Not built yet.
+- Calibration videos received from the group: `A3.mp4` (56.4 s) and `A4.mp4`
+  (44.0 s), both 1920 x 1080 at about 30 fps, one per printed board. Moved
+  from `calib/` to `data/raw/calib/` (protocol, section 7) in both checkouts;
+  md5 identical.
+- Phase 3 code: `scripts/01_extract_calib_frames.py` (ffprobe info, every Nth
+  frame with ffmpeg, Laplacian blur filter) and `scripts/02_calibrate_camera.py`
+  (corner detection, view selection, `calibrateCameraExtended`, outlier
+  removal, report, square-size check, ORB-SLAM3 YAML). `config.yaml` gained
+  the `calibration` and `orbslam3` sections; the Phase 1 square-size
+  placeholders moved into `calibration.takes`.
+- `docs/METHOD.md` section 3 (pinhole model, distortion, Zhang's method,
+  reprojection error and parameter sigmas, square-size invariance, frame
+  selection, rotation flag, resolution scaling, settings file).
+
+### Checks and numbers (preliminary, Windows)
+
+WSL has no ffmpeg yet, so step 01 could not run. To test step 02, every 10th
+frame of each video was decoded with OpenCV on Windows (same sampling as step
+01, but no blur filter) and step 02 was run on them with the pinned package
+versions (OpenCV 4.14.0, NumPy 2.5.5) in a scratch venv. These numbers are
+**not** the deliverable; the WSL run of steps 01 and 02 is.
+
+| | A3 (35 mm nominal) | A4 (25 mm nominal) |
+|---|---|---|
+| Frames sampled / board found | 169 / 169 | 132 / 132 |
+| Views after near-duplicate removal (40 px) | 42 | 44 |
+| Outlier views removed (> 2 x RMS) | 1 | 1 |
+| RMS reprojection error | 0.239 px | 0.319 px |
+| fx, fy (1 sigma) | 1351.5 +- 3.2, 1356.4 +- 3.2 | 1445.6 +- 3.1, 1452.7 +- 3.2 |
+| cx, cy (1 sigma) | 915.1 +- 1.0, 520.1 +- 1.0 | 928.2 +- 1.2, 538.0 +- 1.1 |
+| k1, k2, k3 | 0.0328, 0.0411, -0.129 | 0.0779, -0.0165, -0.102 |
+| p1, p2 | -0.0017, -0.0048 | -0.0001, -0.0031 |
+| Horizontal FOV | 70.8 deg | 67.2 deg |
+| Board tilt min / median / max | 1 / 5 / 22 deg | 1 / 4 / 29 deg |
+| Corner coverage (8 x 6 cells) | 42 of 48 | 41 of 48 |
+| Square-size check: max change in K | 3.9e-08 px | 1.1e-06 px |
+| Square-size check: distance ratio | 35.0000 | 25.0000 |
+
+Smoke-test details: 1 fps sampling (20 to 25 views) gave fx 1356.9 (A3) and
+1453.1 (A4), within 6 px of the 3 fps result, so the numbers are stable
+against the sampling.
+
+### Findings
+
+1. **The two recordings disagree on the focal length by 7 %** (94 px, about
+   30 sigma). Each take is internally consistent (RMS 0.24 and 0.32 px), so
+   the disagreement is not noise. Either the camera was in a different state
+   (focus) in the two recordings, which were made 2.5 hours apart, or the
+   geometry is too weak to determine f, or both.
+2. **Too little tilt in both videos.** The median tilt is 4 to 5 degrees and
+   only a few views exceed 20 degrees; the protocol asked for 20 to 45. The
+   nearly fronto-parallel views are the degenerate case of METHOD.md 3.3, where
+   focal length and distance trade off.
+3. cx is 45 px (A3) and 32 px (A4) left of the image centre, consistent in
+   sign between the takes.
+4. **Within one take, fx depends on which views are used.** Subset check
+   (same code, smoke frames): A3 all 42 views fx 1350.8, nearest half of the
+   views 1306.6, farthest half 1377.8, the 6 views tilted 8 deg or more 1368.0.
+   A4: all 44 views 1436.8, nearest half 1414.5, farthest half 1423.1, tilt
+   >= 8 deg (14 views) 1477.3, tilt >= 12 deg (10 views) 1426.0. A spread of
+   60 to 70 px between subsets, against a reported sigma of 3 px, means the
+   sigma understates the real uncertainty: it assumes only random noise, not
+   weak geometry. 90 % of the views are tilted less than 8 deg (A3) and
+   19 deg (A4). The A3-A4 gap is of the same size as this within-take spread,
+   so weak geometry alone can explain it; a focus difference is not excluded.
+5. The square-size invariance holds to numerical precision in both takes.
+
+### Decisions
+
+- Corner detector `cv2.findChessboardCornersSB` with the ACCURACY flag; it
+  returns sub-pixel corners directly and handled the slightly soft (focus at
+  infinity) frames: 100 % detection in both videos.
+- Blur threshold relative to the video's median Laplacian variance (0.6 x), not
+  an absolute value.
+- `cv2.calibrateCameraExtended` instead of `calibrateCamera`, to get the
+  standard deviation of every parameter; it is needed to judge whether two
+  calibrations differ significantly.
+- Both calibration takes are processed; the YAML is written from
+  `calibration.primary` (A3 for now, pending the group's answer on focus).
+- `Camera.RGB: 0` in the settings file, because `cv::imread` returns BGR.
+
+### Verified from source
+
+- `src/Settings.cc` lines 188 to 219: keys `Camera.type`, `Camera1.fx/fy/cx/cy`,
+  `Camera1.k1/k2/p1/p2`, optional `Camera1.k3`. Lines 359 to 401:
+  `Camera.newWidth`/`newHeight` scale fx, cx by the column factor and fy, cy by
+  the row factor; the distortion coefficients are not touched.
+- `src/Frame.cc` line 766: keypoints are undistorted with `cv::undistortPoints`
+  using `mDistCoef`; skipped when k1 == 0 (line 749). Images are never warped.
+- `Examples/Monocular/TUM1.yaml`: layout and the `%YAML:1.0` header.
+
+### Open points
+
+- **sudo in WSL**: `bash setup/install_deps.sh` must install `ffmpeg` and
+  `python3-venv` (all other packages are already present). Waiting for the user.
+- Then in WSL: `bash setup/create_venv.sh`, steps 01 and 02 on both videos,
+  check the rotation flag ffprobe reports, compare with the Windows numbers.
+- **Questions for the group**: was focus set identically (Focus Infinity) in
+  both recordings, and in which one was the setting the one that will be used
+  for the trajectory takes? Which board was measured, and what is the square
+  size in mm?
+- **Recommendation**: record one more calibration video in the same session
+  and with the same settings as the trajectory takes, with the board tilted
+  20 to 45 degrees in most views and the board reaching the image corners.
+  A calibration that disagrees by 7 % with another is not trustworthy for
+  ORB-SLAM3, whatever its RMS.
+- WSL build of ORB-SLAM3 (Phase 2 acceptance on WSL) still pending; with 7.7
+  GiB visible to WSL the build script will use 3 jobs.

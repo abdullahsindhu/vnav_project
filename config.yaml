@@ -18,3 +18,49 @@ checkerboard:
   # Fill these in after printing (see docs/RECORDING_PROTOCOL.md, section 5).
   printed_paper: null          # A4 or A3: which target was actually used
   measured_square_mm: null     # square side measured on the print with a ruler
+
+# ---------------------------------------------------------------------------
+# Phase 3: camera calibration (scripts/01_extract_calib_frames.py, 02_calibrate_camera.py)
+# ---------------------------------------------------------------------------
+calibration:
+  # One entry per calibration recording. Both are processed and compared; the
+  # ORB-SLAM3 camera YAML is written from `primary`.
+  # square_mm: the printed square size. Replace the nominal value by the ruler
+  # measurement (docs/RECORDING_PROTOCOL.md, section 5). It does not change the
+  # intrinsics, only the board-to-camera distances in the report.
+  takes:
+    - {name: A3, video: data/raw/calib/A3.mp4, square_mm: 35.0, square_measured: false}
+    - {name: A4, video: data/raw/calib/A4.mp4, square_mm: 25.0, square_measured: false}
+  primary: A3
+
+  frames_dir: data/processed/calib_frames   # step 01 output, one subfolder per take (gitignored)
+  report_dir: calib/report                  # step 02 plots and reports, one subfolder per take
+  results_json: calib/calibration_results.json
+  camera_yaml: calib/phone_camera.yaml      # ORB-SLAM3 settings file (Camera1.* keys, see src/Settings.cc)
+
+  # Step 01: frame extraction
+  sample_every_n: 10                 # look at every 10th video frame (3 per second at 30 fps)
+  blur_keep_fraction_of_median: 0.6  # drop a frame whose Laplacian variance is below 0.6 x the video's median
+
+  # Step 02: view selection and calibration
+  min_corner_motion_px: 40    # a view is a near-duplicate if its corners moved less than this (mean, px) vs every kept view
+  max_views: 60               # cap on the number of views used
+  outlier_factor: 2.0         # a view is an outlier if its RMS error > factor x the overall RMS; removed, then re-run
+  coverage_grid: [8, 6]       # cells (columns, rows) used to report how much of the image the corners cover
+
+# ---------------------------------------------------------------------------
+# Phase 5: ORB-SLAM3 settings written into the camera YAML (to be confirmed in Phase 5)
+# ---------------------------------------------------------------------------
+orbslam3:
+  fps: 30                 # Camera.fps, integer (Settings.cc reads it as int)
+  rgb: 0                  # Camera.RGB: 0 = frames loaded with cv::imread are BGR
+  # Processing resolution. null = full calibration resolution. If set, ORB-SLAM3
+  # resizes each frame itself (Camera.newWidth/newHeight) and scales fx, cx, fy, cy.
+  new_width: null
+  new_height: null
+  orb_extractor:
+    nFeatures: 2000       # features per image; example YAMLs use 1000 at 640x480
+    scaleFactor: 1.2
+    nLevels: 8
+    iniThFAST: 20
+    minThFAST: 7

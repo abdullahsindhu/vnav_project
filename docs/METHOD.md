@@ -9,6 +9,7 @@ Contents so far:
 
 1. [Why the recording rules matter](#1-why-the-recording-rules-matter) (Phase 1)
 2. [The software we build, and how we know it works](#2-the-software-we-build-and-how-we-know-it-works) (Phase 2)
+3. [Camera calibration](#3-camera-calibration) (Phase 3)
 
 ---
 
@@ -369,3 +370,272 @@ reports the spread.
 **Median tracking time** was 9 ms per frame, against 33 ms between frames at
 30 fps, so this machine tracks faster than real time. ORB-SLAM3 does all of
 this on the CPU. The graphics card only draws the viewer.
+
+---
+
+## 3. Camera calibration
+
+Scripts: `scripts/01_extract_calib_frames.py` (video to frames) and
+`scripts/02_calibrate_camera.py` (frames to intrinsics, report and ORB-SLAM3
+settings file). Parameters: the `calibration` and `orbslam3` sections of
+`config.yaml`. Results: `calib/report/<take>/`, `calib/calibration_results.json`,
+`calib/phone_camera.yaml`.
+
+### 3.1 The pinhole model, written out
+
+Three frames are involved:
+
+| Frame | Axes | Units |
+|---|---|---|
+| Board | $X$ along the columns of squares, $Y$ along the rows, $Z$ out of the board. All corners have $Z = 0$. | mm (the printed square size) |
+| Camera | $x$ right, $y$ down, $z$ forward along the optical axis | mm, as the board |
+| Image | $u$ right, $v$ down. The centre of the top-left pixel is $(0, 0)$, so the centre of a 1920 x 1080 image is $(959.5, 539.5)$. | pixels |
+
+Inner corner $j$ in column $i$ and row $k$ has board coordinates
+$\mathbf{P}_j = (i\,s,\; k\,s,\; 0)$ for square size $s$. In view $n$ the board
+is moved into the camera frame by a rotation $R_n$ and a translation
+$\mathbf{t}_n$ (the position of the board origin seen from the camera):
+
+$$
+(X, Y, Z)^T = R_n \mathbf{P}_j + \mathbf{t}_n .
+$$
+
+Dividing by the depth gives the **normalised image coordinates**
+$x = X / Z$, $y = Y / Z$: the point where the viewing ray crosses the plane
+$Z = 1$. They are dimensionless and do not depend on the sensor at all. The
+sensor then turns them into pixels:
+
+$$
+u = f_x\, x + c_x, \qquad v = f_y\, y + c_y ,
+$$
+
+which is the matrix form $\lambda\,(u, v, 1)^T = K\,(X, Y, Z)^T$ with
+$\lambda = Z$ and $K$ the 3 x 3 matrix with rows $(f_x, 0, c_x)$,
+$(0, f_y, c_y)$, $(0, 0, 1)$. $f_x$ and $f_y$ are the focal length measured in
+pixel widths and pixel heights; for square pixels $f_y / f_x = 1$. A useful
+derived number is the horizontal field of view,
+$\mathrm{HFOV} = 2 \arctan\big(W / (2 f_x)\big)$.
+
+### 3.2 Lens distortion
+
+A real lens bends the rays, so the measured pixel is displaced from the
+pinhole prediction. OpenCV's model (Brown-Conrady) applies the displacement in
+normalised coordinates, before $K$. With $r^2 = x^2 + y^2$:
+
+$$
+x_d = x\,(1 + k_1 r^2 + k_2 r^4 + k_3 r^6) + 2 p_1 x y + p_2 (r^2 + 2 x^2)
+$$
+
+$$
+y_d = y\,(1 + k_1 r^2 + k_2 r^4 + k_3 r^6) + p_1 (r^2 + 2 y^2) + 2 p_2 x y
+$$
+
+and then $u = f_x x_d + c_x$, $v = f_y y_d + c_y$.
+
+- $k_1, k_2, k_3$: **radial** distortion, symmetric about the principal point.
+  $k_1 < 0$ pulls the corners inwards (barrel), $k_1 > 0$ pushes them out
+  (pincushion). It grows with $r$, which is why corners of the image must be
+  covered during calibration: distortion can only be measured where there are
+  points.
+- $p_1, p_2$: **tangential** distortion, from a lens that is not exactly
+  parallel to the sensor. Small for phone cameras.
+- Because the model works on normalised coordinates, the coefficients are
+  dimensionless. Changing the image resolution changes $f$ and $c$ (section
+  3.7) but not $k$ and $p$.
+- $k_2$ and $k_3$ are both estimated from the few points far from the centre,
+  so they trade off against each other. Their individual values can differ
+  between two calibrations of the same camera while the total radial factor
+  $1 + k_1 r^2 + k_2 r^4 + k_3 r^6$ over the observed range of $r$ stays the same.
+  Compare calibrations by that curve, or by the undistorted image, not by $k_3$ alone.
+
+**How ORB-SLAM3 uses the coefficients.** It never warps the images. After
+detecting ORB keypoints in the raw frame, `Frame::UndistortKeyPoints`
+(`src/Frame.cc`, line 766) calls `cv::undistortPoints` with `mK` and
+`mDistCoef`, so every later step (matching geometry, triangulation, bundle
+adjustment) works with undistorted pixel positions. The step is skipped when
+$k_1 = 0$ (line 749). The settings file must therefore carry exactly the OpenCV
+model and coefficient order ($k_1, k_2, p_1, p_2, k_3$) that `calibrateCamera`
+returned.
+
+### 3.3 What calibration solves: Zhang's method in brief
+
+Unknowns: 4 intrinsics, 5 distortion coefficients, and 6 pose parameters per
+view ($R_n$ as 3 angles, $\mathbf{t}_n$). Observations: 2 coordinates for each
+of the 54 corners in each view. With 40 views that is 4320 equations for 249
+unknowns, a well over-determined least-squares problem.
+
+**Step 1: one homography per view.** Because all corners have $Z = 0$, the
+third column of $R_n$ drops out of the projection and each view maps board
+points to image points by a 3 x 3 homography,
+
+$$
+\lambda\,(u, v, 1)^T = H_n\,(i s,\; k s,\; 1)^T, \qquad H_n = K\,[\mathbf{r}_1 \;\; \mathbf{r}_2 \;\; \mathbf{t}_n],
+$$
+
+where $\mathbf{r}_1, \mathbf{r}_2$ are the first two columns of $R_n$. $H_n$
+has 8 degrees of freedom and is estimated linearly from the 54 corners of the
+view (direct linear transform).
+
+**Step 2: constraints on $K$.** $\mathbf{r}_1$ and $\mathbf{r}_2$ are
+orthonormal. Writing $\mathbf{h}_1, \mathbf{h}_2$ for the first two columns of
+$H_n$ and $B = K^{-T} K^{-1}$ (symmetric, 6 unknowns), orthonormality becomes
+two equations that are **linear in the entries of $B$**:
+
+$$
+\mathbf{h}_1^T B\, \mathbf{h}_2 = 0, \qquad \mathbf{h}_1^T B\, \mathbf{h}_1 = \mathbf{h}_2^T B\, \mathbf{h}_2 .
+$$
+
+Each view contributes two equations, so three or more views in general
+position determine $B$; $K$ follows from $B$ by a Cholesky decomposition, and
+then $R_n, \mathbf{t}_n$ of every view from $K^{-1} H_n$.
+
+*Why tilted views are required.* For a board parallel to the image plane,
+$\mathbf{r}_1$ and $\mathbf{r}_2$ lie in the image plane and the two equations
+become dependent: such a view says nothing about $f$, because moving the board
+farther away and increasing $f$ produce the same picture. Only perspective
+foreshortening, which appears when the board is tilted, separates the focal
+length from the distance.
+
+**Step 3: refinement.** Steps 1 and 2 ignore distortion and treat every
+equation as equally important. All unknowns are therefore refined together by
+non-linear least squares (Levenberg-Marquardt), starting from the closed-form
+solution with distortion set to zero, minimising the **reprojection error**
+
+$$
+E = \sum_{n} \sum_{j} \big\| \mathbf{m}_{nj} - \pi(K, \mathbf{d}, R_n, \mathbf{t}_n, \mathbf{P}_j) \big\|^2 ,
+$$
+
+where $\mathbf{m}_{nj}$ is the detected corner and $\pi$ is the full
+projection of sections 3.1 and 3.2 with distortion vector $\mathbf{d}$.
+`cv2.calibrateCamera` performs steps 1 to 3 and returns $K$, $\mathbf{d}$, all
+$R_n, \mathbf{t}_n$ and the overall RMS error.
+
+### 3.4 What the reprojection error measures
+
+$$
+\mathrm{RMS} = \sqrt{E / N_{\text{points}}} \quad \text{(pixels)} .
+$$
+
+It is the typical distance between where a corner was detected and where the
+fitted model says it should be. It measures how **consistently** the model
+explains the detections, not the absolute correctness of $K$: a model with
+enough parameters can fit biased data well, and a systematic problem (a bent
+board, the camera moving while a frame was exposed) does not necessarily show
+up. With a printed board at 1920 x 1080, values of about 0.2 to 0.5 px are
+normal.
+
+The **per-view error** is the same quantity restricted to one view. A view
+whose error is far above the others has a problem of its own: motion blur, a
+mis-detected corner, the board bent, or rolling-shutter skew because the phone
+was moving. Step 02 removes views above `outlier_factor` times the overall RMS
+and calibrates again. The number of removed views is reported and must stay
+small; if many views are outliers the recording itself is the problem.
+
+**Uncertainty of each parameter.** `cv2.calibrateCameraExtended` also returns
+a standard deviation for every intrinsic parameter. At the solution, the
+least-squares problem is linearised with its Jacobian $J$; the covariance of
+the parameters is $\sigma_0^2 (J^T J)^{-1}$, with $\sigma_0^2$ the residual
+variance, and the square roots of its diagonal are the reported sigmas. A
+large sigma for $f$ together with a small RMS is the signature of poor
+conditioning: the data are fitted well but do not pin the parameter down. Two
+calibrations disagree significantly only when their difference is several
+sigmas.
+
+**Tilt of each view.** The angle between the board normal (third column of
+$R_n$) and the optical axis. A set of views whose tilts are all below about
+15 degrees is close to the degenerate fronto-parallel case of section 3.3, and
+$f$ will have a large sigma.
+
+Checks that are more demanding than the RMS:
+
+1. **Two independent recordings agree.** We calibrate from the A3 board and
+   from the A4 board separately. The same camera must give the same
+   $f_x, f_y, c_x, c_y$ to within about 1 %. A larger gap means at least one
+   calibration is poorly conditioned (too little tilt, too little coverage) or
+   the camera was not in the same state (focus) in the two recordings.
+2. **Straight edges are straight** in the undistorted image (`undistortion_check.png`).
+3. $c_x, c_y$ lie near the image centre (a few percent of the width at most).
+4. $f_y / f_x \approx 1$ (square pixels).
+
+### 3.5 Why the square size does not affect the intrinsics
+
+Scale every board point by $\lambda$: $\mathbf{P}_j \to \lambda \mathbf{P}_j$.
+If the translation is scaled the same way, $\mathbf{t}_n \to \lambda \mathbf{t}_n$,
+then
+
+$$
+R_n (\lambda \mathbf{P}_j) + \lambda \mathbf{t}_n = \lambda\,(R_n \mathbf{P}_j + \mathbf{t}_n),
+$$
+
+and the projection divides by $Z$, so the common factor $\lambda$ cancels and
+the predicted pixel is identical. The minimum of $E$ is therefore reached at
+the same $K$ and $\mathbf{d}$; only the translations change, by the factor
+$\lambda$. The square size fixes the **unit** of the board-to-camera
+distances in the report and nothing else. Step 02 checks this numerically: it
+calibrates a second time with unit squares and reports the largest change in
+$K$ (expected: rounding noise) and the ratio of the translation norms
+(expected: $s$).
+
+This is the same fact that makes scale unobservable for a single camera in
+Phase 6: a picture cannot tell a large scene far away from a small scene close by.
+
+### 3.6 Choosing the frames
+
+- **Every 10th frame** (3 per second). Consecutive frames at 30 fps are
+  nearly identical; they add computation, not information.
+- **Blur: variance of the Laplacian.** The Laplacian $\nabla^2 I$ is the second
+  spatial derivative of the grey image; blur removes high spatial frequencies,
+  which is exactly what the second derivative responds to, so the variance of
+  $\nabla^2 I$ drops. A blurred corner is detected at a biased position. The
+  threshold is relative (0.6 x the median of the same video) because the
+  absolute value depends on the scene and the light.
+- **Near-duplicates.** A view whose corners moved less than 40 px on average
+  relative to every kept view is dropped: the phone was paused. Repeated views
+  give one pose many copies of the same equations and over-weight it in $E$.
+- **At most 60 views.** Beyond that the precision gain is marginal and the
+  refinement gets slow.
+- **Coverage** is counted on an 8 x 6 grid of the image. In cells without
+  corners the distortion is extrapolated, not measured.
+- **Corner detector.** `cv2.findChessboardCornersSB` (Duda and Frese, 2018)
+  fits a model of the corner to the image intensities and returns sub-pixel
+  positions directly. It tolerates the slight defocus of focus-at-infinity
+  better than the classic `findChessboardCorners` followed by `cornerSubPix`.
+
+### 3.7 The rotation flag and the processing resolution
+
+**Rotation flag.** Phones store the frames the way the sensor delivers them
+and add a rotation flag (a display matrix) to the MP4. ffmpeg and OpenCV apply
+this flag when decoding, by default, so extracted frames come out upright, as
+the phone showed them. The calibration frames (Phase 3) and the trajectory
+frames (Phase 4) must be extracted the same way, with the same tool and the
+same default. Otherwise $W$ and $H$, and $c_x$ and $c_y$, would be swapped
+between the calibration and the SLAM run. Step 01 records the flag of each
+video in `video_info.json`.
+
+**Resolution.** If ORB-SLAM3 is to process smaller frames, we do not
+calibrate again. Resizing by $s_x = W'/W$ and $s_y = H'/H$ gives
+
+$$
+f_x' = s_x f_x, \quad c_x' = s_x c_x, \quad f_y' = s_y f_y, \quad c_y' = s_y c_y ,
+$$
+
+while the distortion coefficients stay as they are, because they act on
+normalised coordinates, which do not know about the pixel grid. ORB-SLAM3 does
+this itself when `Camera.newWidth` and `Camera.newHeight` are set
+(`src/Settings.cc`, lines 359 to 401: $f_x, c_x$ by the column factor,
+$f_y, c_y$ by the row factor, distortion untouched). Strictly, with pixel
+centres at integer coordinates the principal point scales as
+$c' = s\,(c + 0.5) - 0.5$; the difference (0.25 px at half size) is far below
+the calibration uncertainty.
+
+### 3.8 The ORB-SLAM3 settings file
+
+Step 02 writes `calib/phone_camera.yaml` from the primary take. The key names
+were verified in `src/Settings.cc` (lines 188 to 219: `Camera.type: "PinHole"`,
+`Camera1.fx` to `Camera1.cy`, `Camera1.k1` to `Camera1.k3`, with `k3` optional
+and used when present) and the layout follows `Examples/Monocular/TUM1.yaml`.
+The file must start with `%YAML:1.0` because ORB-SLAM3 reads it with OpenCV's
+`cv::FileStorage`, not a general YAML parser; the script reads the file back
+with the same class as a check. `Camera.RGB` is 0 because `cv::imread` returns
+BGR images (the flag is ignored for grayscale images). The ORB extractor and
+viewer parameters are placeholders until Phase 5.
