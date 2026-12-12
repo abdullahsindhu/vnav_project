@@ -9,7 +9,10 @@ For each take under `calibration.takes` in config.yaml:
   4. per-view reprojection error: remove outlier views and calibrate again,
   5. report: numbers, corner-coverage plot, per-view error plot, undistortion check,
   6. check that the printed square size does not change the intrinsics.
-Then the ORB-SLAM3 settings YAML is written from the `primary` take.
+With several takes, the views of all takes are also pooled into one "joint"
+calibration with unit squares (valid because the square size does not enter
+the intrinsics). Then the ORB-SLAM3 settings YAML is written from the
+`primary` take, which may be "joint".
 
 Run from the repository root, inside the project .venv:
     python scripts/02_calibrate_camera.py [--config config.yaml]
@@ -179,21 +182,13 @@ def undistortion_check(frame_path, K, dist, out):
     cv2.imwrite(str(out), both)
 
 
-def write_report(path, name, take, result, image_size, n_frames, n_detected, n_selected, occupied, grid, used_labels):
+def intrinsics_lines(result, image_size):
+    """Markdown table rows for the estimated intrinsics (shared by the take and joint reports)."""
     K, dist, sd = np.array(result["K"]), result["dist"], result["std"]
     w, h = image_size
     hfov = 2 * np.degrees(np.arctan(w / (2 * K[0, 0])))
     vfov = 2 * np.degrees(np.arctan(h / (2 * K[1, 1])))
-    unit = "mm" if take.get("square_measured") else "mm (NOMINAL square size, not yet measured)"
-    lines = [
-        f"# Calibration report: take {name}", "",
-        f"Video `{take['video']}`, frames {w} x {h}, square size {take['square_mm']} {unit}.", "",
-        "| Step | Count |", "|---|---|",
-        f"| Frames kept by step 01 | {n_frames} |",
-        f"| Frames with the board detected | {n_detected} |",
-        f"| Well-spread views selected | {n_selected} |",
-        f"| Outlier views removed | {len(result['removed'])} |",
-        f"| Views in the final calibration | {len(result['used'])} |", "",
+    return [
         "| Parameter | Value |", "|---|---|",
         f"| RMS reprojection error | {result['rms_px']:.4f} px |",
         f"| fx, fy (+- 1 sigma) | {K[0, 0]:.2f} +- {sd['fx']:.2f}, {K[1, 1]:.2f} +- {sd['fy']:.2f} px |",
@@ -206,11 +201,47 @@ def write_report(path, name, take, result, image_size, n_frames, n_detected, n_s
         f"| Board tilt (min, median, max) | {min(result['tilt_deg']):.0f}, {np.median(result['tilt_deg']):.0f}, "
         f"{max(result['tilt_deg']):.0f} deg |",
         f"| Horizontal, vertical field of view | {hfov:.1f}, {vfov:.1f} deg |",
+    ]
+
+
+def write_report(path, name, take, result, image_size, n_frames, n_detected, n_selected, occupied, grid, used_labels):
+    w, h = image_size
+    unit = "mm" if take.get("square_measured") else "mm (NOMINAL square size, not yet measured)"
+    lines = [
+        f"# Calibration report: take {name}", "",
+        f"Video `{take['video']}`, frames {w} x {h}, square size {take['square_mm']} {unit}.", "",
+        "| Step | Count |", "|---|---|",
+        f"| Frames kept by step 01 | {n_frames} |",
+        f"| Frames with the board detected | {n_detected} |",
+        f"| Well-spread views selected | {n_selected} |",
+        f"| Outlier views removed | {len(result['removed'])} |",
+        f"| Views in the final calibration | {len(result['used'])} |", "",
+    ] + intrinsics_lines(result, image_size) + [
         f"| Board distance (min, max) | {min(result['distances_mm']):.0f}, {max(result['distances_mm']):.0f} {unit} |",
         f"| Corner coverage | {occupied} of {grid[0] * grid[1]} cells |",
         f"| Square-size check: max change in K with unit squares | {result['square_check']['max_dK']:.2e} px |",
         f"| Square-size check: distance ratio (expected {take['square_mm']}) | {result['square_check']['distance_ratio']:.4f} |",
         "",
+        "Figures: `corner_coverage.png`, `per_view_error.png`, `undistortion_check.png`.", "",
+        "## Per-view RMS error (px)", "", "| View | RMS |", "|---|---|",
+    ] + [f"| {lbl} | {e:.4f} |" for lbl, e in zip(used_labels, result["view_rms"])]
+    if result["removed_labels"]:
+        lines += ["", "Removed as outliers: " + ", ".join(result["removed_labels"])]
+    Path(path).write_text("\n".join(lines) + "\n")
+
+
+def write_joint_report(path, result, image_size, n_per_take, occupied, grid, used_labels):
+    lines = [
+        "# Calibration report: joint (all takes pooled)", "",
+        "One calibration on the final views of every take, with unit squares: the",
+        "intrinsics do not depend on the square size (docs/METHOD.md, 3.5), so boards",
+        "with different square sizes can share one fit. Distances are therefore not reported.", "",
+        "| Take | Views contributed |", "|---|---|",
+    ] + [f"| {name} | {n} |" for name, n in n_per_take.items()] + [
+        f"| Outlier views removed | {len(result['removed'])} |",
+        f"| Views in the joint calibration | {len(result['used'])} |", "",
+    ] + intrinsics_lines(result, image_size) + [
+        f"| Corner coverage | {occupied} of {grid[0] * grid[1]} cells |", "",
         "Figures: `corner_coverage.png`, `per_view_error.png`, `undistortion_check.png`.", "",
         "## Per-view RMS error (px)", "", "| View | RMS |", "|---|---|",
     ] + [f"| {lbl} | {e:.4f} |" for lbl, e in zip(used_labels, result["view_rms"])]
@@ -372,6 +403,58 @@ def process_take(take, cfg, pattern, root):
     result["used_idx"] = res["used"]
     write_report(report_dir / "calibration_report.md", name, take, result, image_size,
                  len(frames), len(detected), len(selected), occupied, cfg["coverage_grid"], used_labels)
+    return result, used_pts
+
+
+def process_joint(per_take, image_size, cfg, pattern, root):
+    """One calibration on the final views of all takes together, with unit squares.
+
+    per_take: {take name: (result, image points of its final views)}. Pooling is
+    valid because the square size only scales the board-to-camera distances, not
+    the intrinsics (docs/METHOD.md, 3.5). The takes must come from the same camera
+    state (same focus, same video mode), which is why they are recorded in one video.
+    """
+    report_dir = root / cfg["report_dir"] / "joint"
+    report_dir.mkdir(parents=True, exist_ok=True)
+    img_pts, labels = [], []
+    for name, (result, pts) in per_take.items():
+        img_pts += pts
+        labels += [f"{name}/{lbl}" for lbl in result["used"]]  # label = take/frame, to find the file again
+    obj_pts = [board_points(pattern[0], pattern[1], 1.0)] * len(img_pts)
+    n_per_take = {name: len(pts) for name, (_, pts) in per_take.items()}
+    print(f"[joint] {len(img_pts)} views pooled from {n_per_take}")
+
+    res = calibrate_with_outlier_removal(obj_pts, img_pts, image_size, cfg["outlier_factor"])
+    used_pts = [img_pts[i] for i in res["used"]]
+    used_labels = [labels[i] for i in res["used"]]
+    K, dist = res["K"], res["dist"]
+    print(f"  {len(res['removed'])} outlier views removed; final {len(res['used'])} views, RMS {res['rms']:.4f} px")
+    sd = dict(zip(["fx", "fy", "cx", "cy", "k1", "k2", "p1", "p2", "k3"], res["std"][:9].tolist()))
+    tilts = view_tilts_deg(res["rvecs"])
+    print(f"  fx {K[0, 0]:.2f} +- {sd['fx']:.2f}  fy {K[1, 1]:.2f} +- {sd['fy']:.2f}  "
+          f"cx {K[0, 2]:.2f} +- {sd['cx']:.2f}  cy {K[1, 2]:.2f} +- {sd['cy']:.2f}   (+- is 1 sigma)")
+    print(f"  board tilt: min {tilts.min():.0f}, median {np.median(tilts):.0f}, max {tilts.max():.0f} deg")
+    print(f"  k1 {dist[0]:.5f}  k2 {dist[1]:.5f}  p1 {dist[2]:.5f}  p2 {dist[3]:.5f}  k3 {dist[4]:.5f}")
+
+    occupied = plot_coverage(used_pts, image_size, cfg["coverage_grid"], report_dir / "corner_coverage.png")
+    plot_view_errors(res["view_rms"], used_labels, res["rms"], report_dir / "per_view_error.png")
+    centre = np.array(image_size) / 2
+    far = int(np.argmax([np.linalg.norm(p - centre, axis=1).mean() for p in used_pts]))
+    take_name, frame = used_labels[far].split("/")
+    undistortion_check(root / cfg["frames_dir"] / take_name / f"{frame}.png", K, dist,
+                       report_dir / "undistortion_check.png")
+
+    result = {
+        "video": "joint: " + ", ".join(per_take), "image_size": list(image_size), "square_mm": None,
+        "n_per_take": n_per_take, "n_used": len(res["used"]), "rms_px": float(res["rms"]),
+        "K": K.tolist(), "dist": dist.tolist(), "fx": K[0, 0], "fy": K[1, 1], "cx": K[0, 2], "cy": K[1, 2],
+        "view_rms": res["view_rms"].tolist(), "used": used_labels,
+        "std": sd, "tilt_deg": tilts.tolist(),
+        "removed_labels": [labels[i] for i in res["removed"]], "removed": res["removed"],
+        "coverage_cells": occupied, "coverage_grid": cfg["coverage_grid"],
+    }
+    write_joint_report(report_dir / "calibration_report.md", result, image_size, n_per_take,
+                       occupied, cfg["coverage_grid"], used_labels)
     return result
 
 
@@ -384,7 +467,12 @@ def main():
     pattern = tuple(config["checkerboard"]["inner_corners"])
     root = args.config.resolve().parent  # paths in the config are relative to the repository root
 
-    results = {take["name"]: process_take(take, cfg, pattern, root) for take in cfg["takes"]}
+    per_take = {take["name"]: process_take(take, cfg, pattern, root) for take in cfg["takes"]}
+    results = {name: result for name, (result, _) in per_take.items()}
+    if len(per_take) > 1:
+        sizes = {tuple(r["image_size"]) for r in results.values()}
+        assert len(sizes) == 1, f"takes have different image sizes {sizes}; they cannot be pooled"
+        results["joint"] = process_joint(per_take, sizes.pop(), cfg, pattern, root)
     (root / cfg["results_json"]).write_text(json.dumps(results, indent=2))
 
     primary = results[cfg["primary"]]

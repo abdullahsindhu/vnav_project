@@ -397,3 +397,133 @@ against the sampling.
   ORB-SLAM3, whatever its RMS.
 - WSL build of ORB-SLAM3 (Phase 2 acceptance on WSL) still pending; with 7.7
   GiB visible to WSL the build script will use 3 jobs.
+
+## 2026-12-12 (laptop): new calibration recording planned, step 01 time windows
+
+### Done
+
+- Answered the photos-vs-video question: photos are not usable, because the
+  photo mode is a different camera (sensor crop, scaling, focus behaviour) from
+  the 1080p video mode that ORB-SLAM3 will see. Pausing at each pose while
+  recording video gives equally sharp views.
+- Configuration proposed by the user and confirmed: A4 and A3 boards taped flat
+  to a wall, far apart, one video with the A4 segment first and then A3, boards
+  fixed, phone moves and tilts.
+- `scripts/01_extract_calib_frames.py`: a take may cover a time window of its
+  video (`start_s`, `end_s`; input-side `-ss`/`-t` in ffmpeg), so one video
+  gives one take per board. Frame names count from the start of the window; the
+  window is stored in `video_info.json`; frames.csv column renamed to
+  `frame_index`. Compile-checked only: no ffmpeg on Windows or in WSL yet.
+- `config.yaml`: `start_s`/`end_s` per take; removed the Phase 1 placeholders
+  `printed_paper`/`measured_square_mm`, superseded by `square_mm` per take.
+- `docs/RECORDING_PROTOCOL.md` section 5: duration per board, rolled views,
+  two boards in one video.
+
+### Decisions
+
+- Boards fixed, camera moves. Calibration depends only on the relative pose of
+  board and camera, so this is equivalent to moving the board, and a wall keeps
+  the paper flat. The tilt must come from viewing the wall obliquely, 20 to 45
+  degrees, from the left, right, above and below.
+- Two boards in one recording as a cross-check: both see the same focus and
+  exposure state, so if the two intrinsics still disagree the cause is the view
+  geometry, not the camera. One board in view at a time: a board attributed to
+  the wrong take would not change the intrinsics (square-size invariance,
+  METHOD 3.5) but would falsify the reported distances.
+
+### Open points
+
+- Unchanged from 2026-12-11: sudo install in WSL (ffmpeg, python3-venv), then
+  the official run of steps 01 and 02 on the new video with `start_s`/`end_s`
+  set from the switch time; WSL ORB-SLAM3 build.
+
+### Combined calibration video received (preliminary Windows run, OpenCV-decoded frames)
+
+`data/raw/calib/calib_both.mp4` (renamed from "combine video.mp4", md5
+46e2557bd3dedd8aceeaf7abfa1b686e): 1920x1080, 29.905 fps, 4953 frames, 165.6 s.
+Every 10th frame decoded with OpenCV, board detected in 447 of 496 samples; no
+board between 79.5 s and 91.6 s, so the takes are A4 = 0 to 85 s and A3 = 85 s
+to the end (`config.yaml` updated). Same pipeline as on 2026-12-11 (blur filter,
+`scripts/02_calibrate_camera.py`), scratch files only; the official run waits
+for ffmpeg in WSL.
+
+| take | views | RMS px | fx | fy | cx | cy | tilt 10/50/90 % | coverage |
+|---|---|---|---|---|---|---|---|---|
+| A4 (0-85 s) | 52 | 0.344 | 1453.3 +- 2.1 | 1459.8 +- 2.1 | 946.8 +- 1.5 | 547.6 +- 1.4 | 5/14/38 deg | 42/48 |
+| A3 (85 s-end) | 56 | 0.482 | 1461.6 +- 1.5 | 1464.6 +- 1.5 | 915.6 +- 1.6 | 532.4 +- 1.2 | 4/20/43 deg | 48/48 |
+| joint A4+A3 (unit squares) | 108 | 0.442 | 1458.2 +- 1.1 | 1463.4 +- 1.2 | 926.8 +- 1.2 | 533.6 +- 1.0 | | |
+
+Findings:
+
+- fx agrees between the boards to 0.6 % (was 7 % on 2026-12-11). Subsets with
+  tilt >= 15 deg, nearest half and farthest half all give fx within 1 % of the
+  full result (A4: 1442 to 1459; A3: 1459 to 1465). The views with tilt < 10 deg
+  alone give fx 1572 (A4) and 1628 (A3): the same failure as the first videos,
+  now isolated and outvoted.
+- The principal point differs by 31 px in cx and 15 px in cy between the
+  boards, many sigma apart, so the sigmas understate the real uncertainty of
+  cx, cy. Once that constant shift is removed, the two models move an
+  undistorted pixel by 3.4 px on average in the central 80 % of the image and
+  up to 26 px in the extreme corners. A constant principal-point shift acts
+  on ORB-SLAM3 like a small fixed rotation of the camera and is mostly
+  absorbed in the poses.
+- Higher RMS on A3 (0.48 vs 0.34 px): larger tilts and a larger taped sheet;
+  per-view RMS max 0.86 px, no outliers removed.
+- Old videos: A4.mp4 gave fx 1446 and A3.mp4 1351; the new fx 1453 to 1462
+  agrees with the old A4 and with the old high-tilt subsets.
+
+Decision (user, 2026-12-12): **joint calibration** on both boards with unit
+squares is the primary. Reason: same camera state for both boards, square size
+does not enter the intrinsics, 98 views in one fit, cx/cy land between the two
+single-board values. Added to step 02 as take `joint` (`process_joint`,
+`write_joint_report`); `primary: joint` in `config.yaml`; METHOD.md 3.5 explains it.
+
+### Official run in WSL (Ubuntu-24.04, ffmpeg 6.1.1, Python 3.12.3, OpenCV 4.14.0)
+
+`setup/install_deps.sh` run as root in WSL (user approval given): installed
+ffmpeg and python3-venv, everything else was present. `setup/create_venv.sh`
+created `.venv`. Steps 01 and 02 run in the WSL clone (`~/vnav_project`, with
+the uncommitted Windows versions of config.yaml and the two scripts copied in);
+results copied back to the Windows checkout: `calib/report/{A4,A3,joint}/`,
+`calib/calibration_results.json`, `calib/phone_camera.yaml`.
+
+Step 01: rotation flag 0 deg (frames stored upright); r_frame_rate 30/1 but
+avg_frame_rate 74295000/2484367 = 29.905 fps, so the phone records variable
+frame rate (matters in Phase 4). A4 window 0 to 85 s: 255 frames extracted,
+198 kept, 57 blurry. A3 window 85 s to end: 241 extracted, 185 kept, 56 blurry.
+Step 01 took 2 min 48 s, step 02 1 min 53 s.
+
+| take | views | RMS px | fx | fy | cx | cy | k1 | k2 | p1 | p2 | k3 | tilt min/med/max | coverage |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| A4 | 52 | 0.3441 | 1453.31 +- 2.06 | 1459.82 +- 2.07 | 946.82 +- 1.48 | 547.72 +- 1.40 | 0.09870 | -0.11255 | 0.00200 | 0.00159 | 0.05419 | 3/14/43 | 42/48 |
+| A3 | 46 | 0.4451 | 1461.19 +- 1.71 | 1465.96 +- 1.70 | 911.38 +- 1.71 | 536.83 +- 1.27 | 0.06637 | 0.01380 | 0.00134 | -0.00751 | -0.11011 | 2/14/48 | |
+| **joint** (primary) | 97 | 0.4030 | 1462.57 +- 1.23 | 1468.53 +- 1.23 | 922.22 +- 1.17 | 539.06 +- 0.96 | 0.08595 | -0.05376 | 0.00060 | -0.00423 | -0.01989 | 2/14/48 | 45/48 |
+
+Checks: fy/fx = 1.00407; HFOV 66.6 deg, VFOV 40.4 deg; principal point 38 px
+left and 1 px below the image centre (2 % of the width); square-size check
+max |dK| < 1e-6 px and distance ratios 25.0000 / 35.0000; one outlier view
+removed from the joint set; per-view RMS 0.15 to 0.69 px, the A3 views sit
+higher (0.45 to 0.69 px) than the A4 views; `undistortion_check.png` shows
+straight door edges. The Windows preliminary run (OpenCV-decoded frames) gave
+fx 1457.7 for the joint fit, 0.3 % away; the A3 view set differs (56 vs 46
+views) because the frame selection differs between the two decoders.
+
+`calib/phone_camera.yaml` written from the joint take (Camera1.* keys, 1920 x
+1080, fps 30, RGB 0, no resize block), read back with cv2.FileStorage.
+
+Remaining caveats: the square size is still nominal (reported distances only);
+the A4 and A3 principal points differ by 35 px in cx, more than the sigmas say,
+see METHOD.md 3.4 check 5. Whether focus was Focus Infinity in this video is to
+be confirmed by the group; the trajectory takes must use the same setting.
+
+### Open points
+
+- 2026-12-12: user go-ahead for Phase 3. The first calibration videos A3.mp4 and
+  A4.mp4 deleted from both checkouts on the user's request (superseded by
+  calib_both.mp4). Committed and pushed.
+- The WSL clone holds uncommitted copies of config.yaml and the two scripts;
+  after the commit, `git checkout -- . && git pull` there.
+- WSL build of ORB-SLAM3 (Phase 2 acceptance on WSL): no longer blocked, all
+  apt packages present.
+- Phase 4 next: the video is variable frame rate (29.905 fps average), so
+  per-frame timestamps must come from ffprobe as planned.

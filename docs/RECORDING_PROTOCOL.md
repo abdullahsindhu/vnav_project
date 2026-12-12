@@ -115,7 +115,7 @@ Print:
 Record (same Open Camera settings, same focus, same way up, good even light):
 
 - [ ] Fix the board to a wall or table and move the **phone**, slowly.
-- [ ] **30 to 60 s** of video.
+- [ ] **30 to 60 s** of video per board.
 - [ ] Distance: the board should fill between a quarter and a half of the
       picture. With focus at infinity it will look slightly soft. That is fine.
 - [ ] Put the board in **every region of the picture**: centre, all four edges,
@@ -126,6 +126,11 @@ Record (same Open Camera settings, same focus, same way up, good even light):
 - [ ] Move slowly and pause for a moment at each position. The whole board must
       be visible in the views we use.
 - [ ] No shadows of the phone or your hand on the board, no glare.
+- [ ] Add a few views with the phone **rolled** 30 to 45 degrees about the
+      viewing direction (board diagonal in the picture).
+- [ ] Two boards in one video is fine: **one board in view at a time**. Finish
+      all poses of the first board, point the phone at the floor for 3 s, then
+      do the second board. Note the approximate switch time for `config.yaml`.
 
 ## 6. Trajectory takes
 

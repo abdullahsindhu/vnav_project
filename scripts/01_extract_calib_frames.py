@@ -4,11 +4,14 @@
 For each take listed under `calibration.takes` in config.yaml:
   1. read the video stream info with ffprobe (size, frame rate, rotation flag),
   2. extract every Nth frame with ffmpeg as PNG (ffmpeg applies the rotation
-     flag, so the frames come out upright, as the phone displayed them),
+     flag, so the frames come out upright, as the phone displayed them). A take
+     may cover only a time window of its video (`start_s`, `end_s`), so one
+     video that shows several boards one after the other gives several takes,
   3. measure the sharpness of every frame (variance of the Laplacian) and move
      the blurry ones to a `rejected/` folder.
 
-Output per take: <frames_dir>/<take>/frame_<source index>.png, frames.csv, video_info.json
+Output per take: <frames_dir>/<take>/frame_<index>.png, frames.csv, video_info.json
+The index counts video frames from the start of the take's time window.
 
 Run from the repository root, inside the project .venv (needs ffmpeg + ffprobe):
     python scripts/01_extract_calib_frames.py [--config config.yaml]
@@ -46,15 +49,24 @@ def probe_video(video):
             "rotation_deg": rotation}
 
 
-def extract_every_nth(video, out_dir, n):
-    """Write every n-th frame of the video to out_dir/frame_<source index>.png and return the paths."""
+def extract_every_nth(video, out_dir, n, start_s=None, end_s=None):
+    """Write every n-th frame of the video, or of its [start_s, end_s] window, to
+    out_dir/frame_<index>.png and return the paths. The index counts frames from
+    the start of the window (from the start of the video when start_s is None)."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(video),
-           "-vf", rf"select=not(mod(n\,{n}))",  # keep the frames whose index is a multiple of n
-           "-fps_mode", "vfr",                   # write only the selected frames, do not duplicate to fill gaps
-           "-start_number", "0", str(out_dir / "sample_%06d.png")]
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error"]
+    # -ss and -t BEFORE -i cut the input: ffmpeg decodes from the cut (frame
+    # accurate) and the filter below sees the window as if it were the whole video.
+    if start_s is not None:
+        cmd += ["-ss", str(start_s)]
+    if end_s is not None:
+        cmd += ["-t", str(end_s - (start_s or 0))]  # -t is a duration, not an end time
+    cmd += ["-i", str(video),
+            "-vf", rf"select=not(mod(n\,{n}))",  # keep the frames whose index is a multiple of n
+            "-fps_mode", "vfr",                   # write only the selected frames, do not duplicate to fill gaps
+            "-start_number", "0", str(out_dir / "sample_%06d.png")]
     subprocess.run(cmd, check=True)
-    # ffmpeg numbers its output 0, 1, 2, ...; the i-th selected frame is source frame i * n.
+    # ffmpeg numbers its output 0, 1, 2, ...; the i-th selected frame is frame i * n of the window.
     frames = []
     for i, f in enumerate(sorted(out_dir.glob("sample_*.png"))):
         target = out_dir / f"frame_{i * n:06d}.png"
@@ -76,11 +88,16 @@ def process_take(take, cfg, root):
         shutil.rmtree(frames_dir)  # start from scratch, so a re-run gives the same result
 
     info = probe_video(video)
+    start_s, end_s = take.get("start_s"), take.get("end_s")  # None = from the start / to the end
+    if start_s is not None and end_s is not None and end_s <= start_s:
+        raise ValueError(f"[{take['name']}] end_s ({end_s}) must be larger than start_s ({start_s})")
+    info["window_s"] = [start_s, end_s]
     print(f"[{take['name']}] {video.name}: {info['width']}x{info['height']}, "
           f"r_frame_rate {info['r_frame_rate']}, avg_frame_rate {info['avg_frame_rate']}, "
-          f"{info['nb_frames']} frames, {info['duration_s']:.2f} s, rotation flag {info['rotation_deg']} deg")
+          f"{info['nb_frames']} frames, {info['duration_s']:.2f} s, rotation flag {info['rotation_deg']} deg, "
+          f"window {'start' if start_s is None else start_s} to {'end' if end_s is None else end_s} s")
 
-    frames = extract_every_nth(video, frames_dir, cfg["sample_every_n"])
+    frames = extract_every_nth(video, frames_dir, cfg["sample_every_n"], start_s, end_s)
     lapvar = np.array([sharpness(f) for f in frames])
     # A frame counts as blurry when it is much less sharp than the typical frame
     # of the same video. A relative threshold adapts to the scene and the lighting.
@@ -97,7 +114,7 @@ def process_take(take, cfg, root):
 
     with open(frames_dir / "frames.csv", "w", newline="") as fh:
         writer = csv.writer(fh)
-        writer.writerow(["source_frame", "laplacian_var", "kept"])
+        writer.writerow(["frame_index", "laplacian_var", "kept"])  # frame_index counts from the window start
         writer.writerows(rows)
     (frames_dir / "video_info.json").write_text(json.dumps(info, indent=2))
 

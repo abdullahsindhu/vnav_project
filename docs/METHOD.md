@@ -556,6 +556,17 @@ Checks that are more demanding than the RMS:
 2. **Straight edges are straight** in the undistorted image (`undistortion_check.png`).
 3. $c_x, c_y$ lie near the image centre (a few percent of the width at most).
 4. $f_y / f_x \approx 1$ (square pixels).
+5. **Subsets agree.** Calibrate again on the nearest half of the views, on the
+   farthest half and on the views with tilt of at least 15 degrees. If $f$
+   moves by more than about 1 % between subsets, the full result is decided
+   by which views happen to be present, not by the camera. The sigmas of
+   $(J^T J)^{-1}$ cannot show this: they assume the model is exact and the
+   corner noise random, while the real errors (a slightly bent sheet, a
+   detector bias on oblique views, a focus that is not quite fixed) are
+   systematic and shared by many views. That is also why $c_x, c_y$ from two
+   boards can differ by many sigmas while $f$ agrees: the principal point is
+   coupled to the tangential terms and to the board poses, and absorbs those
+   systematic errors first.
 
 ### 3.5 Why the square size does not affect the intrinsics
 
@@ -578,6 +589,19 @@ $K$ (expected: rounding noise) and the ratio of the translation norms
 
 This is the same fact that makes scale unobservable for a single camera in
 Phase 6: a picture cannot tell a large scene far away from a small scene close by.
+
+**Pooling boards of different sizes (the "joint" calibration).** Because
+$\lambda$ cancels view by view, views of an A4 board (25 mm squares) and of an
+A3 board (35 mm squares) can be put into one calibration by giving every board
+unit squares: each view keeps its own translation $\mathbf{t}_n$, which absorbs
+its own scale, and $K$ and $\mathbf{d}$ are shared. Step 02 does this as the
+take `joint` whenever `config.yaml` lists several takes, and the settings file
+is written from it when `primary: joint`. The condition is that all takes come
+from the same camera state (same video mode, same locked focus), which is why
+both boards are recorded in one video without touching a setting. The benefit
+is more views and more geometry in one fit, which mostly tightens $c_x, c_y$
+and the distortion terms. Distances are not reported for the joint take
+because their unit would differ from view to view.
 
 ### 3.6 Choosing the frames
 

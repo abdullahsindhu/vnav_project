@@ -1,0 +1,57 @@
+%YAML:1.0
+
+# ORB-SLAM3 settings for the phone camera.
+# Written by scripts/02_calibrate_camera.py on 2026-12-12 from calibration take "joint"
+# (97 views, RMS reprojection error 0.4030 px).
+# Do not edit by hand: change config.yaml and re-run step 02.
+
+File.version: "1.0"
+
+Camera.type: "PinHole"
+
+# Intrinsics in pixels at the calibration resolution (1920 x 1080), OpenCV pinhole model
+Camera1.fx: 1462.566775
+Camera1.fy: 1468.526502
+Camera1.cx: 922.224341
+Camera1.cy: 539.055748
+
+# OpenCV radial-tangential distortion. Dimensionless: it does not change with the image size.
+Camera1.k1: 0.085954
+Camera1.k2: -0.053762
+Camera1.p1: 0.000596
+Camera1.p2: -0.004231
+Camera1.k3: -0.019888
+
+# Frames per second (integer) and colour order of the images (0: BGR as cv::imread loads them, 1: RGB)
+Camera.fps: 30
+Camera.RGB: 0
+
+# Resolution of the input images
+Camera.width: 1920
+Camera.height: 1080
+
+# Processing resolution: full calibration resolution (set orbslam3.new_width /
+# new_height in config.yaml to let ORB-SLAM3 downscale the frames and the intrinsics).
+
+#--------------------------------------------------------------------------------------------
+# ORB Parameters
+#--------------------------------------------------------------------------------------------
+ORBextractor.nFeatures: 2000
+ORBextractor.scaleFactor: 1.2
+ORBextractor.nLevels: 8
+ORBextractor.iniThFAST: 20
+ORBextractor.minThFAST: 7
+
+#--------------------------------------------------------------------------------------------
+# Viewer Parameters (as in Examples/Monocular/TUM1.yaml)
+#--------------------------------------------------------------------------------------------
+Viewer.KeyFrameSize: 0.05
+Viewer.KeyFrameLineWidth: 1.0
+Viewer.GraphLineWidth: 0.9
+Viewer.PointSize: 2.0
+Viewer.CameraSize: 0.08
+Viewer.CameraLineWidth: 3.0
+Viewer.ViewpointX: 0.0
+Viewer.ViewpointY: -0.7
+Viewer.ViewpointZ: -1.8
+Viewer.ViewpointF: 500.0

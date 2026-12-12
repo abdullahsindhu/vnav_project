@@ -15,10 +15,6 @@ checkerboard:
     - {paper: A4, square_mm: 25, file: calib/checkerboard_9x6_25mm_A4.pdf}
     - {paper: A3, square_mm: 35, file: calib/checkerboard_9x6_35mm_A3.pdf}
 
-  # Fill these in after printing (see docs/RECORDING_PROTOCOL.md, section 5).
-  printed_paper: null          # A4 or A3: which target was actually used
-  measured_square_mm: null     # square side measured on the print with a ruler
-
 # ---------------------------------------------------------------------------
 # Phase 3: camera calibration (scripts/01_extract_calib_frames.py, 02_calibrate_camera.py)
 # ---------------------------------------------------------------------------
@@ -28,10 +24,20 @@ calibration:
   # square_mm: the printed square size. Replace the nominal value by the ruler
   # measurement (docs/RECORDING_PROTOCOL.md, section 5). It does not change the
   # intrinsics, only the board-to-camera distances in the report.
+  # start_s / end_s: time window of the take in seconds from the start of the
+  # video (null = whole video). One video that shows several boards one after
+  # the other is listed once per board, same `video`, different windows.
+  # calib_both.mp4 (2026-12-12): both boards taped to a wall, A4 shown first,
+  # then A3; no board in view between 79.5 s and 91.6 s, so the cut is at 85 s.
+  # The first recordings A3.mp4 / A4.mp4 (2026-12-11, almost no tilt) were
+  # deleted on 2026-12-12; their numbers are in docs/LOG.md.
   takes:
-    - {name: A3, video: data/raw/calib/A3.mp4, square_mm: 35.0, square_measured: false}
-    - {name: A4, video: data/raw/calib/A4.mp4, square_mm: 25.0, square_measured: false}
-  primary: A3
+    - {name: A4, video: data/raw/calib/calib_both.mp4, start_s: 0, end_s: 85, square_mm: 25.0, square_measured: false}
+    - {name: A3, video: data/raw/calib/calib_both.mp4, start_s: 85, end_s: null, square_mm: 35.0, square_measured: false}
+  # primary: the take whose intrinsics go into the ORB-SLAM3 YAML. "joint" is
+  # the calibration on the views of all takes pooled (unit squares: the square
+  # size does not enter the intrinsics, docs/METHOD.md 3.5). Decided 2026-12-12.
+  primary: joint
 
   frames_dir: data/processed/calib_frames   # step 01 output, one subfolder per take (gitignored)
   report_dir: calib/report                  # step 02 plots and reports, one subfolder per take
