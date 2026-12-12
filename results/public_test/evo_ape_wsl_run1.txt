@@ -1,0 +1,12 @@
+[93mInitialized new /home/abdullah/.evo/settings.json[39m
+APE w.r.t. translation part (m)
+(with Sim(3) Umeyama alignment)
+
+       max	0.023442
+      mean	0.007821
+    median	0.006119
+       min	0.001107
+      rmse	0.009350
+       sse	0.003322
+       std	0.005124
+

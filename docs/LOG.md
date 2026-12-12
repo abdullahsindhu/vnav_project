@@ -523,7 +523,50 @@ be confirmed by the group; the trajectory takes must use the same setting.
   calib_both.mp4). Committed and pushed.
 - The WSL clone holds uncommitted copies of config.yaml and the two scripts;
   after the commit, `git checkout -- . && git pull` there.
-- WSL build of ORB-SLAM3 (Phase 2 acceptance on WSL): no longer blocked, all
-  apt packages present.
+- WSL build of ORB-SLAM3 (Phase 2 acceptance on WSL): done, see the next
+  section.
 - Phase 4 next: the video is variable frame rate (29.905 fps average), so
   per-frame timestamps must come from ffprobe as planned.
+
+### WSL: ORB-SLAM3 build and public test (Phase 2 acceptance on WSL, Phase 8)
+
+`bash setup/build_orbslam3.sh` in the WSL clone: 3 jobs (min(8 threads,
+7.7 GiB / 2)), 14 min (12:41 to 12:55 UTC), exit 0, only g2o inlining warnings.
+`setup/versions.txt` identical to the Ubuntu PC file except the kernel line and
+`build jobs: 3`; restored with `git checkout`, not committed. WSLg display
+checked with `xdpyinfo` on `DISPLAY=:0` (login shells get it set, scripts run
+through `wsl -- bash` must export it).
+
+Problem: downloading TUM fr1/xyz (448 MB) from cvg.cit.tum.de. Each connection
+got a few KB/s and was reset every few MB (`curl: (56) Recv failure`), from WSL
+and from Windows alike, while a GitHub download ran at 2 MB/s. After an hour
+the sequential `curl -C -` downloads had 98 MB and 35 MB. Fix: 24 ranged
+connections in parallel, each appending its chunk and resuming after every
+reset (about 140 KB/s in total, 55 min), then `gzip -t` and concatenation; 798
+RGB images extracted. Not part of the repo scripts; a one-off for this server.
+
+`bash setup/test_public_sequence.sh` three times, viewer on WSLg:
+
+| Run | Keyframes | ATE RMSE (m) | ATE mean (m) | ATE max (m) | Median / mean track time (s) |
+|---|---|---|---|---|---|
+| 1 | 39 | 0.009350 | 0.007821 | 0.023442 | 0.0386 / 0.0451 |
+| 2 | 38 | 0.008691 | 0.007290 | 0.021307 | 0.0352 / 0.0423 |
+| 3 | 38 | 0.008877 | 0.007427 | 0.023282 | 0.0310 / 0.0333 |
+
+Run 3 console log: one map, "New Map created with 424 points", no lost
+messages, first keyframe at the first image (1305031102.175), last keyframe
+0.07 s before the last image; exit code 139 after saving, as on Ubuntu. Console
+logs of runs 1 and 2 were overwritten by the next run (the test script writes
+a fixed `console.log`); their trajectories and evo outputs were kept. Files:
+`results/public_test/*_wsl_run{1,2,3}.*` and `console_wsl_run3.log`; the
+Ubuntu PC files keep their names.
+
+Comparison with the Ubuntu PC (ATE RMSE 0.0094 to 0.0105 m, 53 to 57
+keyframes, median track time 0.0091 s): same accuracy within the run-to-run
+spread; 3 to 4 times slower tracking and about 30 % fewer keyframes. Verified
+in `src/Tracking.cc` (`NeedNewKeyFrame`, lines 3191 to 3209) that monocular
+tracking inserts a keyframe only while the local mapper accepts keyframes, so a
+slower machine gives fewer keyframes without dropping any frame. Consequence
+for our 1920 x 1080 sequence: watch the tracking time on WSL and consider
+`Camera.newWidth/newHeight` if it exceeds the frame interval. Details in
+`docs/PORTING_TO_WSL.md` section 7.
