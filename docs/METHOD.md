@@ -774,10 +774,11 @@ Verified in `src/System.cc`, `SaveTrajectoryEuRoC` (lines 662 to 779) and
   the most keyframes is saved. Frames that were lost, or that belong to
   another map, are left out. `CameraTrajectory.txt` can therefore have fewer
   lines than there are images.
-- Careful: while tracking is "recently lost" (up to 5 s), a frame without a
-  pose is stored as a **copy** of the last pose with the last timestamp
-  (`src/Tracking.cc`, lines 2300 to 2318). Test take 2 ends with 81 such
-  copies. The fraction of the walk covered is therefore the number of
+- Careful: while tracking is "recently lost" (up to 3 s for a camera without
+  IMU: `Tracking.cc` line 2003; the 5 s of `time_recently_lost` is for the
+  IMU modes), a frame without a pose is stored as a **copy** of the last pose
+  with the last timestamp (`src/Tracking.cc`, lines 2300 to 2318). Test take 2
+  ends with 81 such copies, the last 2.7 s of the video. The fraction of the walk covered is therefore the number of
   **distinct** timestamps over the number of images, and the copies must be
   dropped before any comparison with GPS.
 

@@ -67,7 +67,7 @@ for k in $(seq 1 "$RUNS"); do
   inits=$(grep -c "New Map created with" console.log || true)
   fails=$(grep -c "Fail to track local map" console.log || true)
   saved=$(grep "maps in the atlas" console.log | head -1 || true)
-  # While tracking is "recently lost" (up to 5 s), a frame without a pose is stored
+  # While tracking is "recently lost" (up to 3 s without IMU), a frame without a pose is stored
   # as a COPY of the last pose with the last timestamp (src/Tracking.cc, lines
   # 2311-2318). Those copies are not measurements: count distinct timestamps only.
   lines=$(wc -l < CameraTrajectory.txt)

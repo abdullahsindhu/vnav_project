@@ -667,7 +667,8 @@ test02 at 1.40 s (frame 42, 214 points). test01 tracked to the last frame.
 Problem found: test02's `CameraTrajectory.txt` ends with 81 lines that repeat
 the pose and timestamp of 69.114 s. Cause, verified in `src/Tracking.cc`
 lines 2300 to 2318: while the state is RECENTLY_LOST (up to
-`time_recently_lost` = 5 s) a frame without a pose is stored as a copy of the
+`time_recently_lost` = 5 s; corrected later on 2026-12-22: 5 s is for the IMU modes,
+camera-only gets 3 s, line 2003) a frame without a pose is stored as a copy of the
 last pose and last timestamp, with the lost flag false, so the saver writes it.
 The first summary counted lines (2099, 98.0 %); fixed `run_orbslam3.sh` to
 count distinct timestamps and rewrote the summaries. Phase 6 must drop
@@ -880,3 +881,79 @@ the road walked on: not known.
 Note for committing: `fig5_map`, `basemap.png` and
 `results/sync/*/sync_info.json` show or contain the location of the walk.
 `drift_video.mp4` is gitignored (`*.mp4`).
+
+## 2026-12-22: Phase 9 started, viva preparation on test take 1
+
+User: "start the viva preparation on take 1". New: `docs/VIVA_PREP.md`:
+ORB-SLAM3 on one page (features, three threads, tracking steps, local
+mapping, loop closing and map merging, Atlas, DBoW2), a table of the numbers
+of test take 1, and 30 questions with short answers that point to the
+METHOD.md sections. To update when the final takes are processed: Part 2 and
+the numbers inside the answers.
+
+Verified in the ORB-SLAM3 source (commit 4452a3c) for the summary:
+- Tracking states (`Tracking.h` 121): NOT_INITIALIZED, OK, RECENTLY_LOST, LOST.
+- Initialisation (`Tracking.cc` MonocularInitialization, `TwoViewReconstruction.cc`
+  114 to 127): more than 100 keypoints per frame, at least 100 matches, 200
+  RANSAC iterations, homography chosen if RH = SH/(SH+SF) > 0.50, parallax
+  above 1.0 deg, at least 50 triangulated points; 5 x nFeatures while
+  initialising (`Tracking.cc` 601); global BA with 20 iterations, then median
+  depth 1; reset if fewer than 50 tracked points.
+- Tracking: motion model, else reference keyframe by BoW; local map needs
+  30 inliers (50 right after a relocalisation); new keyframe when below 90 %
+  of the reference keyframe's points (monocular) and the mapper is idle or
+  `fps` frames have passed.
+- Loss (`Tracking.cc` 1955 to 2024): RECENTLY_LOST if the map has more than
+  10 keyframes, relocalisation for up to 3.0 s (camera-only), then LOST: new
+  map in the Atlas, or reset if fewer than 10 keyframes.
+- Local mapping order (`LocalMapping.cc` Run): ProcessNewKeyFrame,
+  MapPointCulling, CreateNewMapPoints, SearchInNeighbors,
+  LocalBundleAdjustment, KeyFrameCulling (90 % of points seen by more than 3
+  other keyframes).
+- Loop closing (`LoopClosing.cc`): 3 best BoW candidates per keyframe for
+  loop and for merge, 3 coincidences needed, Sim(3) with free scale for
+  monocular (`System.cc` 213), essential-graph optimisation, global BA in a
+  thread.
+- Vocabulary `ORBvoc.txt`: header "10 6 0 0" (k = 10, L = 6, L1 score,
+  TF-IDF weights), 1 082 072 nodes, 971 814 words, 32-byte descriptors.
+- Our six console logs: no "Loop detected", no "Merge detected".
+
+Corrections that came out of this:
+- METHOD.md 4.3, `run_orbslam3.sh` comment and the log entry above said
+  tracking stays "recently lost" for up to 5 s. For a camera without IMU it
+  is 3.0 s (`Tracking.cc` 2003); 5 s (`time_recently_lost`) is for the IMU
+  modes. Test take 2's 81 copies cover 2.7 s, consistent with both.
+- Run-to-run differences come from thread timing only: the initialisation
+  RANSAC has a fixed seed (`TwoViewReconstruction.cc` 81) and all three runs
+  of test01 report "New Map created with 174 points".
+
+### Correction: test take 2 revisits a place, and no loop was closed
+
+User: "the last video has loop closure it visited the same place again".
+The first version of VIVA_PREP.md said no walk revisits a place. True for
+test01 (L shape), wrong for test02. Checked on test02 run 1 (run 3 the same):
+
+- GPS: heading east (about 75 deg) at 44 to 50 s, U-turn at about 51 to 53 s,
+  back west at 54 to 57 s (opposite direction, 2 to 5 m from the first
+  pass), second U-turn at 57 to 59 s, then east again at 60 to 64 s, 2.4 to
+  3.9 m from the positions of 47 to 50 s. After 63 s the second pass goes
+  straight on where the first turned north.
+- Frames at 45/47/49 s and 60/62/64 s (turned upright): the same street,
+  parked cars and trees.
+- ORB-SLAM3: no loop. `LoopClosing.cc` 229 prints "*Loop detected" at
+  VERBOSITY_QUIET, the level we run at (`System.h` 64: printed if level <=
+  threshold); none of the three test02 logs has it (nor "*Merge detected").
+- Consequence: SLAM heading on the second pass 87 to 91 deg against 74 to
+  78 deg on the first (61 to 62 s), about 13 deg apart on the same street;
+  distance between SLAM's two passes 2.7 m at 61 s, 5.4 m at 63 s, GPS 3.9
+  and 3.8 m. 108 keyframes in 58 to 67 s, so keyframes were not lacking.
+- Why it was missed: not established. Loop-closing diagnostics are commented
+  out or above our verbosity; finding out needs a patch to ORB-SLAM3 (not
+  done, needs the user's decision). Requirements read from
+  `DetectCommonRegionsFromBoW`: nBoWMatches 20, nBoWInliers 15, nSim3Inliers
+  20, nProjMatches 50, nProjOptMatches 80, candidates not connected to the
+  current keyframe, 3 coincidences.
+
+This also revises the reading of test02 in the Phase 6 entry: its error
+rises from about 50 s, where the two U-turns (turning almost on the spot)
+begin, not only from the camera swing at 67 to 71 s.

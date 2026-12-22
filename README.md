@@ -8,7 +8,8 @@ similarity transform and compared with the phone's GPS track.
 The maths and the reasoning behind every step are in
 [docs/METHOD.md](docs/METHOD.md); the history, decisions and numbers are in
 [docs/LOG.md](docs/LOG.md). All paths and parameters are in
-[config.yaml](config.yaml).
+[config.yaml](config.yaml). Questions and answers for the oral exam are in
+[docs/VIVA_PREP.md](docs/VIVA_PREP.md).
 
 ## Running it
 
