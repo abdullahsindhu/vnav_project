@@ -1,0 +1,34 @@
+--------------------------------------------------------------------------------
+Loaded 1823 stamps and poses from: /home/abdullah/vnav_project/results/alignment/test01/run3/gps_tum.txt
+Loaded 1823 stamps and poses from: /home/abdullah/vnav_project/results/alignment/test01/run3/slam_tum.txt
+--------------------------------------------------------------------------------
+Synchronizing trajectories (nearest_time method)...
+Timestamps are sorted, using binary search for matching.
+Found 1823 of max. 1823 possible matching timestamps between...
+	/home/abdullah/vnav_project/results/alignment/test01/run3/gps_tum.txt
+and:	/home/abdullah/vnav_project/results/alignment/test01/run3/slam_tum.txt
+..with max. time diff.: 0.01 (s) and time offset: 0.0 (s).
+--------------------------------------------------------------------------------
+Aligning using Umeyama's method... (with scale correction)
+Rotation of alignment:
+[[ 2.09998454e-01  2.67812347e-01 -9.40306969e-01]
+ [ 5.90456238e-02 -9.63470864e-01 -2.61223102e-01]
+ [-9.75917140e-01 -6.64563927e-04 -2.18140539e-01]]
+Translation of alignment:
+[1.37615311 0.85092013 0.05493796]
+Scale correction: 3.8437192342846367
+--------------------------------------------------------------------------------
+Compared 1823 absolute pose pairs.
+Calculating APE for translation part pose relation...
+--------------------------------------------------------------------------------
+APE w.r.t. translation part (m)
+(with Sim(3) Umeyama alignment)
+
+       max	2.147417
+      mean	0.750023
+    median	0.625595
+       min	0.266005
+      rmse	0.843979
+       sse	1298.525170
+       std	0.386997
+

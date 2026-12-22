@@ -14,3 +14,4 @@ opencv-python-headless==4.14.0.94
 
 pymap3d==3.2.0   # WGS-84 latitude/longitude -> local East-North-Up metres
 evo==1.38.3      # trajectory evaluation, used to cross-check our own alignment
+contextily==1.7.1  # map tiles for the map figure and the drift video (added 2026-12-22; pulls in rasterio)

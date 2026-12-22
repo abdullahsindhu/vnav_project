@@ -55,9 +55,86 @@ calibration:
   coverage_grid: [8, 6]       # cells (columns, rows) used to report how much of the image the corners cover
 
 # ---------------------------------------------------------------------------
-# Phase 5: ORB-SLAM3 settings written into the camera YAML (to be confirmed in Phase 5)
+# Phase 4: trajectory recordings, frames and timestamps (scripts/03_extract_frames.py)
+# ---------------------------------------------------------------------------
+trajectory:
+  # One entry per walk. video: the phone file; srt: Open Camera's subtitle file
+  # (GPS once per second, written next to the video); gpx: the GPSLogger log of
+  # that day (UTC times, every 2 s here).
+  # test01 / test02 (2026-12-22): test takes, phone held in PORTRAIT (rotation
+  # flag -90). The frames are extracted without applying that flag, see
+  # docs/METHOD.md 4.2, so they use the same pixel grid as the calibration.
+  takes:
+    - {name: test01, video: data/raw/test01/VID_20261222_141842.mp4, srt: data/raw/test01/VID_20261222_141842.srt, gpx: data/raw/gps/20261222.gpx}
+    - {name: test02, video: data/raw/test02/VID_20261222_142002.mp4, srt: data/raw/test02/VID_20261222_142002.srt, gpx: data/raw/gps/20261222.gpx}
+  # Step 03 output, one folder per take in the layout mono_euroc reads
+  # (Examples/Monocular/mono_euroc.cc): <take>/mav0/cam0/data/<t_ns>.png and
+  # <take>/times.txt with one t_ns per line. t_ns = nanoseconds since the start
+  # of the video, from each frame's own presentation timestamp.
+  frames_dir: data/processed/sequences
+
+  # Step 04: frame-to-GPS synchronisation (scripts/04_sync_gps.py).
+  # GPS source: GPSLogger's GPX (decided 2026-12-22): UTC fix times with ms and
+  # full-precision coordinates. The SRT is used to find the video start on the
+  # phone clock and as a cross-check of the positions (docs/METHOD.md 4.4).
+  utc_offset_h: 5        # the SRT clock is phone local time = UTC + 5 h (Pakistan, no daylight saving)
+  gps_margin_s: 10       # also read fixes up to 10 s before the video start and after its end
+  max_gap_s: 5           # do not interpolate between two fixes further apart than this
+  sync_dir: results/sync # per take: sync_info.json and the check plots
+
+# ---------------------------------------------------------------------------
+# Phase 6: one frame of reference, one system of units (scripts/05_align_trajectory.py)
+# ---------------------------------------------------------------------------
+alignment:
+  # Target height used for the GPS positions in the 3D similarity alignment.
+  # zero: flat ground, U = 0 (decided 2026-12-22): phone altitude is noisy and
+  #       would tilt the fit; SLAM's own vertical motion then counts as error.
+  # gps:  the phone's altitude, U from the GPX.
+  vertical: zero
+  results_dir: results/alignment    # <take>/run<k>/ with the aligned trajectory, alignment.json, evo output
+
+# ---------------------------------------------------------------------------
+# Phase 7: report figures, metrics and drift analysis (scripts/06_results.py)
+# ---------------------------------------------------------------------------
+report:
+  results_dir: results/report         # <take>/fig1..fig4 as PNG and PDF
+  metrics_json: results/metrics.json  # numbers of every take; the README table comes from it
+  # Drift analysis: align on the first part of the walk only (fraction of the
+  # tracked time span, each below 1) and see how the error grows after it.
+  # The FIRST entry is the headline result, also used by the drift video:
+  # 0.5, which includes the turn (decided 2026-12-22). 0.3 is the brief's
+  # example; on test01 it ends before the turn, so the rotation about the
+  # walking direction is barely determined: kept to show that (METHOD.md 7.3).
+  drift_fractions: [0.5, 0.3]
+  local_scale_window_s: 10   # scale also fitted separately on consecutive windows of this length
+  velocity_baseline_s: 1.0   # walking direction from GPS positions 1 s before and 1 s after each frame
+  min_speed_mps: 0.3         # slower = standing still: no walking direction, no along/cross-track split
+  # Map background (figure 5 and the video). Downloads map tiles of the walk's
+  # area from the provider once per run of step 06 (needs the internet) and
+  # saves them as <take>/basemap.png. enabled: false skips the download.
+  map:
+    enabled: true
+    provider: OpenStreetMap.Mapnik   # an xyzservices name; e.g. Esri.WorldImagery for satellite images
+    zoom: 19                         # tile zoom level; 19 = about 0.25 m per pixel at our latitude
+    margin_m: 15                     # map extends this far beyond the GPS track
+    # Sent with every tile request. OpenStreetMap's tile policy requires an
+    # application to name itself; it answers a library's default (contextily's)
+    # with an "Access blocked" picture and status 200, so check the figure.
+    user_agent: "vnav-orbslam3-gps/1.0 (university course project; one-off map figure)"
+  # Drift video (scripts/07_drift_video.py)
+  video:
+    frame_step: 3            # draw every 3rd frame; the video still plays at the recorded speed
+    size_px: [1280, 720]     # width, height of the output video
+
+# ---------------------------------------------------------------------------
+# Phase 5: ORB-SLAM3 settings written into the camera YAML, and the runs
+# (scripts/run_orbslam3.sh)
 # ---------------------------------------------------------------------------
 orbslam3:
+  root: third_party/ORB_SLAM3
+  vocabulary: third_party/ORB_SLAM3/Vocabulary/ORBvoc.txt
+  results_dir: results/orbslam3     # <take>/run<k>/ with the trajectories and the console log
+  runs: 3                           # ORB-SLAM3 is not deterministic: repeat and report the spread
   fps: 30                 # Camera.fps, integer (Settings.cc reads it as int)
   rgb: 0                  # Camera.RGB: 0 = frames loaded with cv::imread are BGR
   # Processing resolution. null = full calibration resolution. If set, ORB-SLAM3

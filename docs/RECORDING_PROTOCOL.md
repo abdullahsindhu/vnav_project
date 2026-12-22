@@ -66,16 +66,26 @@ Phone settings:
 
 ## 3. GPSLogger settings (once)
 
-| Setting | Value |
-|---|---|
-| Location permission | **Allow all the time** (it logs in the background while Open Camera is on screen) |
-| Battery optimisation for GPSLogger | Off / unrestricted |
-| Log formats | **GPX** and **CSV** |
-| Location providers | **GPS only** (untick network and passive) |
-| Logging interval | **1 second** |
-| Distance filter | 0 |
-| Accuracy filter | 0 (off). We want every fix and will filter later ourselves. |
-| Keep GPS on between fixes | **On** |
+Menu labels below are from the GPSLogger source (v138). Open the menu with the
+three-line icon at the top left. Most settings are on the **Performance**
+screen ("Timings, filters and listeners").
+
+| Where | Setting | Value |
+|---|---|---|
+| Android app settings for GPSLogger | Location permission | **Allow all the time** (it logs in the background while Open Camera is on screen) |
+| Android app settings for GPSLogger | Battery | **Unrestricted** (no battery optimisation) |
+| Logging details | Log formats | **GPX** and **CSV** on |
+| Performance | **Logging interval** | **1** (seconds; the default is 60, which gives one point per minute) |
+| Performance | **Keep GPS on between fixes** | **On** |
+| Performance | Distance filter | 0 |
+| Performance | **Accuracy Filter** | **0** (the default is 40 m; we want every fix and filter later ourselves) |
+| Performance | Log GPS/GNSS locations | **On** |
+| Performance | Log network locations | **Off** |
+| Performance | Log fused locations | **Off** (on by default) |
+| Performance | Log passive locations | Off |
+
+Start GPSLogger about a minute before recording and stop it only after the
+video has stopped. Each start and stop creates a new track segment.
 
 ## 4. Test recording (do this before the real takes)
 

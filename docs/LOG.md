@@ -570,3 +570,313 @@ slower machine gives fewer keyframes without dropping any frame. Consequence
 for our 1920 x 1080 sequence: watch the tracking time on WSL and consider
 `Camera.newWidth/newHeight` if it exceeds the frame interval. Details in
 `docs/PORTING_TO_WSL.md` section 7.
+
+## 2026-12-22: first test recording checked (Phase 4 preparation)
+
+Files received: `data/video/VID_20261222_134013.mp4` and
+`data/gps/20261222.gpx` (GPSLogger 138, GPX 1.0). No `.srt` file.
+
+Video (ffprobe): 1920 x 1080 H.264 High, 17.0 Mbit/s, AAC 48 kHz stereo,
+128.93 s, 3838 frames. r_frame_rate 30/1 but average 29.767 fps: median frame
+interval 33.32 ms, 31 intervals of about 66.7 ms (dropped frames), so variable
+frame rate as in the calibration video. Encoder settings, bitrate and audio are
+identical to `calib_both.mp4`, so same app and video mode. **Rotation flag
+-90 (portrait)**; the calibration video has 0 (landscape). The stored pixels
+are 1920 x 1080 in sensor orientation in both files, so the calibration still
+applies if the frames are extracted without auto-rotation.
+
+Timing: MP4 `creation_time` 08:42:23 UTC minus the duration gives a start of
+08:40:14.07 UTC; the file name says 13:40:13 local time (UTC+5). On this phone
+`creation_time` is therefore the **end** of the recording (one file checked).
+
+GPS: 6 fixes in 3 track segments (GPSLogger was started 3 times), **one fix per
+minute** (the app's default interval, not the 1 s from the protocol).
+30 to 34 satellites and HDOP 0.5 while walking, so the fix quality itself was
+good. Only 2 fixes fall inside the video (t = 49.9 s and 110.9 s, 44.7 m
+apart); the previous one is 11 s before the start. Two points cannot determine
+or check a similarity transform, so this take cannot be used for the GPS
+comparison. GPSLogger's last fix (08:42:05) is before the video ended.
+
+Fixes for the next test take: GPSLogger interval 1 s and keep it running until
+after the video is stopped; Open Camera "Video subtitles" set to record
+subtitles with Storage Access Framework on (and copy the `.srt`); landscape,
+same way up as the calibration; 45 to 60 s. Files belong in `data/raw/test01/`
+and `data/raw/gps/`; `data/gps/` is not gitignored and holds location data.
+
+### Second test recording: two takes with SRT (2026-12-22)
+
+Files: `data/video/VID_20261222_141842.{mp4,srt}` (take 1) and
+`VID_20261222_142002.{mp4,srt}` (take 2); `data/gps/20261222.gpx` now has 99
+points in 6 segments.
+
+| | take 1 | take 2 |
+|---|---|---|
+| duration | 63.42 s | 71.85 s |
+| frames, mean fps | 1891, 29.818 | 2141, 29.799 |
+| dropped-frame gaps (66.7 ms) | 12 | 15 |
+| rotation flag | -90 (portrait) | -90 (portrait) |
+| video start to end (UTC) | 09:18:42.58 to 09:19:46 | 09:20:03.15 to 09:21:15 |
+| SRT entries (1 s), repeated positions | 64, 1 | 73, 1 |
+| GPX fixes inside the video | 37, every 2.0 s, t = 0.4 to 62.4 s | 40, every 2.0 s, t = 0.8 to 70.8 s |
+| GPX HDOP, satellites | 0.4 to 0.5, 24 to 41 | 0.4 to 0.6, 22 to 38 |
+| GPS path / net displacement (GPX) | 82.5 m / 41.0 m | 104.4 m / 42.8 m |
+
+The SRT format (Open Camera, read from the real file): blocks of index line,
+`HH:MM:SS,mmm --> HH:MM:SS,mmm`, `YYYY-MM-DD HH:MM:SS` (local phone time), and
+`lat, lon, altitude m` with 5 decimals. First entry spans 0 to 0.116 s, then
+whole seconds of the phone clock. GPSLogger logged every 2 s rather than 1 s,
+and both takes are covered from start to end.
+
+Portrait: frames extracted with `-noautorotate` are 1920 x 1080 and sideways
+(sky on the left), i.e. the same sensor pixel grid as the calibration video
+(rotation 0). Auto-rotated frames are 1080 x 1920 upright. Sample frames show
+the camera pitched down (about half of each frame is asphalt), trees and houses
+at the side, and the walker's own shadow in view in take 1.
+
+## 2026-12-22: Phase 4 step 03 and first ORB-SLAM3 runs on the test takes (WSL)
+
+Decisions (user, 2026-12-22): extract the portrait frames on the stored sensor
+grid without applying the rotation flag (METHOD.md 4.2), and process at the
+full 1920 x 1080 calibration resolution. Raw files moved from `data/video`,
+`data/gps` to `data/raw/test01`, `data/raw/test02`, `data/raw/gps` (gitignored;
+the `.srt` and `.gpx` hold location data). The first portrait test video
+(13:40) was no longer on disk.
+
+New: `scripts/03_extract_frames.py` (frames named by PTS in ns, EuRoC layout
+for `mono_euroc`), `scripts/run_orbslam3.sh` (unmodified `mono_euroc`, viewer
+off in its source, so headless), config sections `trajectory` and
+`orbslam3.root/vocabulary/results_dir/runs`, METHOD.md section 4.
+
+Step 03: test01 1891 frames, t = 0 to 63.384 s, 12 dropped-frame gaps, 7.3 GB
+of PNG; test02 2141 frames, t = 0 to 71.815 s, 15 gaps, 8.4 GB. Frame interval
+median 33.32 ms, max 66.8 ms. Output timestamps come back as exact integer ns
+(e.g. `2266122222.000000`).
+
+| take | run | distinct frames in saved map | maps | KFs | saved map covers (s) | local-map failures | wall time |
+|---|---|---|---|---|---|---|---|
+| test01 | 1 | 1823 / 1891 (96.4 %) | 1 | 630 | 2.27 to 63.38 | 0 | 441 s |
+| test01 | 2 | 1823 / 1891 (96.4 %) | 1 | 588 | 2.27 to 63.38 | 0 | 393 s |
+| test01 | 3 | 1823 / 1891 (96.4 %) | 1 | 611 | 2.27 to 63.38 | 0 | 444 s |
+| test02 | 1 | 2018 / 2141 (94.3 %) | 1 | 909 | 1.40 to 69.11 | 82 | 381 s |
+| test02 | 2 | 1453 / 2141 (67.9 %) | 2 | 659 | 20.29 to 69.11 | 172 | 381 s |
+| test02 | 3 | 2018 / 2141 (94.3 %) | 1 | 943 | 1.40 to 69.11 | 82 | 422 s |
+
+Initialisation: test01 at 2.27 s (frame 68, map with 174 points) in all runs;
+test02 at 1.40 s (frame 42, 214 points). test01 tracked to the last frame.
+
+Problem found: test02's `CameraTrajectory.txt` ends with 81 lines that repeat
+the pose and timestamp of 69.114 s. Cause, verified in `src/Tracking.cc`
+lines 2300 to 2318: while the state is RECENTLY_LOST (up to
+`time_recently_lost` = 5 s) a frame without a pose is stored as a copy of the
+last pose and last timestamp, with the lost flag false, so the saver writes it.
+The first summary counted lines (2099, 98.0 %); fixed `run_orbslam3.sh` to
+count distinct timestamps and rewrote the summaries. Phase 6 must drop
+repeated timestamps.
+
+Causes of the failures, from the frames (upright contact sheet): at 67.5 to
+71.3 s of test02 the camera swings from a gate to a bush at arm's length,
+across the street, to a parked car: rotation on the spot with a close object
+filling the view; this also matches the tangled end of the GPS track. Around
+17 to 20 s (run 2 only): low sun ahead, hazy background, half the frame plain
+asphalt; marginal texture, so the outcome differs between runs.
+
+Raw trajectories (test01): extent x 1.9, y 10.7 to 11.2, z 8.1 to 8.5 SLAM
+units: the walk lies in the camera y-z plane, as METHOD.md 4.2 predicts for a
+portrait take (camera x roughly vertical). The three runs overlap closely.
+Shape: a first leg, a turn, a longer second leg, as in the GPS track (about
+31 m west, then about 45 m north-north-east); compared properly in Phase 6.
+
+Speed on WSL: 381 to 444 s per run for 63 to 72 s of video, i.e. about 6 times
+slower than real time at 1920 x 1080 with 2000 features. No frame is skipped
+(mono_euroc waits for tracking); the local mapper keeps up, hence one keyframe
+every 2 to 3 frames.
+
+## 2026-12-22: Phase 4 step 04, frame-to-GPS synchronisation
+
+Decision (user "continue" after the recommendation, 2026-12-22): GPSLogger's
+GPX is the GPS source; the SRT gives the video start on the phone clock and
+cross-checks the positions.
+
+Verified in the app sources (cloned 2026-12-22: GPSLogger c5c5649, Open
+Camera 9f586f3): GPX `<time>` is `loc.getTime()` in UTC with milliseconds
+(`Gpx10FileLogger.write`, `Strings.getIsoDateTime`); a new `<trkseg>` per
+logging start. Open Camera's SRT entry start = video time minus the clock's
+milliseconds (`MyApplicationInterface.startVideoSubtitlesTask`), video time =
+`System.currentTimeMillis() - video_start_time`, with `video_start_time` set
+after `MediaRecorder.start()` (`Preview.java`). Details in METHOD.md 4.4.
+
+New: `scripts/04_sync_gps.py`, config keys `trajectory.utc_offset_h` (5),
+`gps_margin_s` (10), `max_gap_s` (5), `sync_dir`; METHOD.md 4.4 and 4.5.
+
+| | test01 | test02 |
+|---|---|---|
+| video start UTC from SRT | 09:18:42.883 | 09:20:03.297 |
+| spread over SRT entries | 0 ms (63) | 0 ms (72) |
+| from MP4 creation_time - duration | 09:18:42.583 | 09:20:03.152 |
+| SRT - MP4 (expected 0 to 1 s) | +0.300 s | +0.145 s |
+| GPX fixes used (t range, s) | 45 (-7.61 to 69.12) | 47 (-4.72 to 77.70) |
+| GPX interval median / max | 2.00 / 2.00 s | 2.00 / 2.42 s |
+| repeated positions GPX / SRT | 0 / 1 | 0 / 1 |
+| frames measured / interpolated / none | 35 / 1856 / 0 | 40 / 2101 / 0 |
+| SRT vs GPX distance median / p90 / max | 0.42 / 0.62 / 0.84 m | 0.45 / 0.64 / 2.03 m |
+
+The 0.42 m median equals the RMS of 5-decimal rounding (0.42 m at latitude
+33.5 deg), so SRT and GPX agree up to rounding. test02's GPS track zigzags in
+its last 15 s, where the video shows the camera swinging around (log entry
+above); both sources show it.
+
+Problem fixed: `Element.iter("{*}trkpt")` found no points (the `{*}`
+namespace wildcard works only in path searches); now `findall(".//{*}trkpt")`.
+
+Outputs: `data/processed/sequences/<take>/frame_gps.csv` (gitignored),
+`results/sync/<take>/sync_info.json`, `sync_timeline.png`, `gps_track.png`.
+Note: `sync_info.json` holds the ENU origin as latitude/longitude.
+
+Open: the WSL clone holds uncommitted copies of config.yaml and scripts 03,
+04, run_orbslam3.sh; after the next commit run `git checkout -- . && git pull`
+there (untracked script files: remove them first).
+
+## 2026-12-22: Phase 6, alignment of ORB-SLAM3 to GPS (step 05)
+
+Decision (user, "yes go for the best", 2026-12-22): 3D similarity alignment
+(Umeyama, 7 parameters) of the SLAM camera centres onto GPS (E, N, U = 0):
+flat-ground target, phone altitude not used (config `alignment.vertical: zero`,
+METHOD.md 6.3).
+
+New: `scripts/05_align_trajectory.py` (own `umeyama()` in NumPy, exact
+timestamp pairing, repeated-copy removal, evo cross-check), `enu_by_hand()`
+check in step 04, config section `alignment`, METHOD.md sections 5 and 6.
+
+Checks:
+- ENU by hand through ECEF vs pymap3d on the fix farthest from the origin:
+  test01 (-10.8941, 43.8497, 0.1973) m from both, test02 (-18.0901, -43.8242,
+  -2.9903) m from both; max difference below 0.001 mm.
+- `umeyama()` on synthetic data: exact recovery (|dR| 1.7e-16, |dt| 1.8e-15)
+  for a 3D cloud and an almost planar set; scale 3.7043 for true 3.7 with
+  0.5 m noise; det R = +1 on a mirrored input.
+- evo_ape --align --correct_scale on the same pairs: scale, R and t agree to
+  5e-9, RMSE identical on all six runs.
+- Verified in `src/Tracking.cc` lines 2582 to 2608: the initial monocular map
+  is scaled to median scene depth 1, so s = median depth at initialisation.
+
+| take | run | pairs | scale (m/unit) | ATE RMSE 3D | RMSE horiz | median horiz | max horiz |
+|---|---|---|---|---|---|---|---|
+| test01 | 1 | 1823 | 3.708 | 0.796 m | 0.795 m | 0.602 m | 2.01 m |
+| test01 | 2 | 1823 | 3.889 | 0.873 m | 0.873 m | 0.652 m | 2.22 m |
+| test01 | 3 | 1823 | 3.844 | 0.844 m | 0.843 m | 0.626 m | 2.15 m |
+| test02 | 1 | 2018 | 4.986 | 2.154 m | 2.153 m | 1.586 m | 6.73 m |
+| test02 | 2 | 1453 | 2.020 | 2.080 m | 2.079 m | 1.527 m | 4.92 m |
+| test02 | 3 | 2018 | 5.186 | 2.197 m | 2.197 m | 1.585 m | 7.01 m |
+
+Readings: test01 matches GPS to 0.8 to 0.87 m RMSE over a 83 m walk; its
+error is largest (about 2 m) in the first 5 s and 0.3 to 1.2 m afterwards.
+test02 follows GPS to about 2 m until 50 s; after that the camera swings
+around (frames 67 to 71 s) and the GPS zigzags, and the error rises to 5 to
+7 m. test02 run 2 has its own scale (2.02 m/unit) because its saved map was
+initialised at 20.3 s. Aligned SLAM axes (test01): x points down
+(U component -0.98, portrait), z (forward at the first keyframe) points
+west-south-west and 13 deg below the horizon.
+
+Outputs: `results/alignment/<take>/run<k>/` (alignment.json, aligned.csv,
+TUM files, evo_ape.txt), `summary.csv` and `overlay.png` per take.
+
+## 2026-12-22: Phase 7 on test take 1, report figures, metrics, drift (step 06)
+
+User: "yes start phase 7 on take 1". New: `scripts/06_results.py` (imports
+`umeyama()` from step 05, no second implementation), config section `report`,
+METHOD.md section 7, README.md with the results table. Run in WSL on test01;
+outputs copied to the Windows checkout.
+
+Outputs: `results/report/test01/fig1_overlay`, `fig2_error`, `fig3_raw_slam`,
+`fig4_drift` (PNG and PDF), `results/metrics.json`.
+
+Figures show the run with the median ATE RMSE (run 3). Whole-walk numbers
+are identical to Phase 6.
+
+| run | tracked | scale | ATE RMSE | mean | median | max | along / cross / vertical RMS | path GPS / SLAM |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 96.4 % | 3.708 | 0.796 m | 0.708 | 0.603 | 2.01 | 0.66 / 0.44 / 0.04 m | 82.5 / 83.8 m |
+| 2 | 96.4 % | 3.889 | 0.873 m | 0.777 | 0.653 | 2.22 | 0.73 / 0.47 / 0.04 m | 82.5 / 84.1 m |
+| 3 | 96.4 % | 3.844 | 0.844 m | 0.749 | 0.626 | 2.15 | 0.70 / 0.47 / 0.04 m | 82.5 / 83.9 m |
+
+Drift analysis (align on the first fraction of the tracked span, error after
+it; run 3; runs 1 and 2 within 0.4 m of these errors):
+
+| fraction | ends | d2/d1 | scale | rot. vs whole | RMSE after (3D / horiz.) | error at end | aligned height |
+|---|---|---|---|---|---|---|---|
+| 30 % | 20.6 s | 0.0004 | 3.579 | 12.4° | 5.91 / 3.26 m | 9.57 m | -8.0 .. +0.1 m |
+| 50 % | 32.8 s | 0.110 | 3.578 | 2.1° | 3.01 / 3.01 m | 4.28 m | -0.1 .. +0.2 m |
+
+Local scale, 10 s windows, run 3: 3.52, 3.52, 3.93, 4.06, 3.84, 3.77 m/unit
+(runs 1 and 2: same pattern, 3.41 to 3.91 and 3.54 to 4.12).
+
+Problem found while designing the drift analysis: the brief's example of
+30 % ends at 20.6 s, before the turn (about 24 s; half of the 137 deg heading
+change). The frames used lie on a line (d2/d1 = 0.0004), so the rotation
+about the walking direction is set by noise: the fit tilts the second leg
+8 m into the ground. That figure shows the conditioning problem of METHOD.md
+1.5, not drift. Added 50 % (includes the turn) as the drift measurement; both
+are in config `report.drift_fractions`. Which one is the headline: asked the
+user.
+
+Checks:
+- evo_ape `--align --correct_scale --n_to_align N` (N = frames in the
+  window) on runs 1 and 3, 30 % and 50 %: scale and RMSE over all frames
+  agree with our umeyama() to every printed digit (e.g. run 3, 30 %: 3.579377,
+  4.944060 m; 50 %: 3.578056, 2.139501 m).
+- along^2 + cross^2 + vertical^2 = ATE^2: 0.702^2 + 0.467^2 + 0.038^2 =
+  0.844^2 (run 3).
+- Probe of a constant time shift (least-squares fit of along-track error
+  to speed, scratch only, not applied): +0.19 s take 1, -0.31 s take 2, so
+  no consistent offset. The largest along-track error (-1.6 m) is at the
+  start, at the lowest speed, which points to scale drift and not to timing.
+
+Not done: the time-offset estimation (optional); it needs the user's
+go-ahead.
+
+### Decisions, map figure and drift video (same day)
+
+User: "yes use 50% as headline, do the map or can we show something like
+drift in video".
+
+- Headline drift result: the first 50 % (config `report.drift_fractions:
+  [0.5, 0.3]`, the first entry is the headline). 30 % kept as the example of
+  a badly conditioned alignment.
+- Map: `fig5_map` in step 06, OpenStreetMap tiles (zoom 19) warped into a
+  local transverse Mercator plane centred on the ENU origin. New dependency
+  `contextily==1.7.1` (with rasterio 1.5.2), installed in the WSL `.venv`
+  with pip, added to requirements.txt.
+- Video: new `scripts/07_drift_video.py`, output
+  `results/report/test01/drift_video.mp4` (1280 x 720, H.264, 608 drawn
+  frames = every 3rd, 10.0 per second, 60.8 s, 16.8 MB). Step 06 now also
+  writes `drift_track.csv` and `basemap.png` / `basemap.json` for it.
+
+Problem: the first map came back as an "Access blocked" picture. The
+OpenStreetMap tile server blocks contextily's default User-Agent
+(`contextily-<random hex>`) and still answers with status 200 and a PNG, so
+nothing in the code failed. Probe on one tile: default User-Agent gives 200,
+6725 bytes, the blocked picture; a User-Agent that names the project gives
+200, 1836 bytes, the real tile. Fix: `report.map.user_agent` in config,
+passed to contextily. It names the project and contains nothing personal. A
+blocked tile cannot be detected from the status code: look at fig5_map after
+every download.
+
+Checks:
+- Local plane vs ENU on the GPS point farthest from the origin
+  (-9.526, 41.07) m: 3.08 mm. Explained by the walk's height above the
+  ellipsoid: 464 m / 6 355 km (meridian radius) = 7.3e-5, times 42.2 m =
+  3.1 mm.
+- Display rotation for the video: stored frame 300 rotated 90 deg clockwise
+  equals ffmpeg's auto-rotated frame 300 exactly (mean |difference| 0.00;
+  counter-clockwise: 57.2).
+- Video frames at 12 s and 58 s viewed: upright, "aligned here" with
+  0.24 m at t = 14.4 s, "SLAM on its own" with 4.03 m at t = 60.8 s.
+
+Observation from the map (not a result): the second leg of both tracks is
+within about 2 m of the mapped road centre line; the first leg runs about
+5 m south of it (read off the figure). GPS offset, map offset or the side of
+the road walked on: not known.
+
+Note for committing: `fig5_map`, `basemap.png` and
+`results/sync/*/sync_info.json` show or contain the location of the walk.
+`drift_video.mp4` is gitignored (`*.mp4`).
