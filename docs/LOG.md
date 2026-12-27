@@ -1134,3 +1134,11 @@ as its worked example.
 - Which take to show: test03a recommended (three consistent runs).
 - Not approved, not done: time-offset estimation; a debug patch to see why
   no loop closed on test02.
+
+### Study guide (PDF)
+
+`docs/STUDY_GUIDE.pdf`, 44 pages, for the viva: the project and figures
+explained on take 3a (new text), VIVA_PREP.md, a walkthrough of the main
+functions of each script (new text, excerpts copied from the scripts), and
+METHOD.md with its equations. It is a snapshot of today: later changes to
+the documents or scripts do not appear in it. No result changed.
