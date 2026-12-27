@@ -1096,8 +1096,17 @@ to `data/processed/viewer_demo/` (gitignored).
 
 Test on WSLg (`DISPLAY=:0`), test03a, stopped after 100 s: the log shows
 "Starting the Viewer", then "New Map created with 457 points", the same first
-map as the measured runs. Not checked: what the two windows look like (to be
-looked at by the group), and the exit crash known from the public test.
+map as the measured runs.
+
+Later the same day the user ran it from the terminal and reported the two
+windows working. Two runs started from here did not complete: in the first
+the WSL machine stopped about 3 min in (no error in the Windows logs; the
+user was closing windows at the time), in the second the viewer's "Stop"
+action fired at 3.8 s of video (`Viewer.cc` 357 to 368: it calls
+`System::Shutdown()` and saves the trajectory), after which
+`TrackMonocular` returns at once (`System.cc` 404) and the run ends with 21
+keyframes. So: do not press "Stop" or close the windows during a run. The
+exit crash (code 139, after the file is saved) happens here as well.
 
 ### Handout check ("Semester Project VNAV 2026.pdf", read again)
 
