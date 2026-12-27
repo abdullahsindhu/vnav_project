@@ -5,10 +5,12 @@ questions with short answers. Each answer names the section of
 [METHOD.md](METHOD.md) that has the full explanation; read that section if the
 short answer is not enough to explain it in your own words.
 
-Every number here is from **test take 1** (portrait test recording,
-2026-12-22). They will be replaced when the final takes are processed. The
-statements about ORB-SLAM3 were checked in its source code (commit `4452a3c`,
-`third_party/ORB_SLAM3`); file names in brackets say where.
+The numbers are from **take 3a** (`test03a`, landscape, recorded 2026-12-27
+with Focus Infinity), the take we present, unless another take is named.
+Take 3b is the second recording of that day; test takes 1 and 2 are the
+portrait test recordings of 2026-12-22. The statements about ORB-SLAM3 were
+checked in its source code (commit `4452a3c`, `third_party/ORB_SLAM3`); file
+names in brackets say where.
 
 ## Part 1. ORB-SLAM3 on one page
 
@@ -87,9 +89,17 @@ then comparing two short lists, and a database indexed by word returns
 candidates without looking at every keyframe. It serves three purposes:
 relocalisation, loop detection and map merging.
 
-**What happened in our runs.** Take 1: one map, no tracking loss, 588 to 630
+**What happened in our runs.** Take 3a: one map, no tracking loss, 490 to 492
 keyframes for 1823 frames. Its L-shaped walk never returns to a place it has
 seen, so there was no loop to close and nothing corrected the drift.
+
+Take 3b shows a tracking loss and the Atlas at work. The same video gave
+three different outcomes. Run 3 tracked the whole walk in one map. Run 2 lost
+tracking at 31.3 s and run 1 at 57.8 s: the log prints `Fail to track local
+map!` for about 90 frames (the 3 s of "recently lost"), then `Creation of new
+map`. Run 1 ended with 3 maps in the Atlas (461 and 62 keyframes in the first
+two) and run 2 with 4. The saved trajectory holds only the map with the most
+keyframes, the first one, so run 2 covers 37 % of the frames and run 1 72 %.
 
 Test take 2 does return. After two U-turns it walks the stretch of 45 to
 49 s again at 60 to 64 s, in the same direction, and the frames show the same
@@ -104,22 +114,31 @@ features and at least 80 matched map points after the geometric check
 [`LoopClosing.cc`, `DetectCommonRegionsFromBoW`]. The overlap lasted only
 about 4 s, right after a turn on the spot.
 
-## Part 2. Numbers to know (test take 1)
+## Part 2. Numbers to know (take 3a)
 
 | Quantity | Value |
 |---|---|
-| Video | 63.4 s, 1891 frames, 1920 x 1080 as stored (held in portrait, rotation flag -90) |
+| Video | 61.5 s, 1839 frames, 1920 x 1080, landscape (no rotation flag), 7 dropped frames |
+| Focus | Focus Infinity for the calibration video and for the walk |
 | Calibration | fx 1462.6, fy 1468.5, cx 922.2, cy 539.1 px; reprojection RMS 0.40 px from 97 views |
 | Distortion (k1, k2, p1, p2, k3) | 0.086, -0.054, 0.0006, -0.0042, -0.020 |
-| GPS | GPSLogger fixes every 2 s, 45 used; 35 frames coincide with a fix, the rest interpolated |
+| Field of view | 66.6 deg horizontal, 40.4 deg vertical (from fx, fy and the image size) |
+| GPS | GPSLogger fixes every 2 s, 44 used; 34 frames coincide with a fix, the rest interpolated |
 | Video start, two methods | differ by 0.30 s |
-| ORB-SLAM3 | initialised at 2.27 s with 174 points; 1823 of 1891 frames tracked (96.4 %); 1 map; 3 runs |
-| Scale s | 3.71 to 3.89 m per SLAM unit over the 3 runs |
-| ATE RMSE | 0.80 to 0.87 m (median 0.60 to 0.65 m, maximum 2.0 to 2.2 m) |
-| Path length | 82.5 m (GPS), 83.8 to 84.1 m (SLAM) |
+| ORB-SLAM3 | initialised at 0.57 s with 457 points; 1823 of 1839 frames tracked (99.1 %); 1 map; 3 runs |
+| Scale s | 15.65 to 15.80 m per SLAM unit over the 3 runs |
+| ATE RMSE | 0.86 to 0.96 m (median 0.70 to 0.79 m, maximum 2.1 to 2.4 m) |
+| Path length | 76.1 m (GPS), 78.0 to 79.0 m (SLAM) |
 | Our Umeyama vs evo | agree to about 5e-9 |
-| Drift, aligned on the first 50 % | 3.0 m RMSE afterwards, 4.3 m at the end (run 3) |
-| Scale along the walk | 3.52 to 4.06 m per unit, about 15 % (run 3) |
+| Drift, aligned on the first 50 % | 2.5 m RMSE afterwards, 4.6 m at the end (run 1) |
+| Scale along the walk | 14.3 to 17.3 m per unit, about 21 % (run 1) |
+
+The other takes, for comparison:
+
+| Take | Video | Frames tracked (3 runs) | Scale s [m/unit] | ATE RMSE [m] |
+|---|---|---|---|---|
+| 3b | 76.1 s, landscape, 95 m | 72 %, 37 %, 96 % (tracking lost in runs 1 and 2) | 7.05 to 7.23 | 0.97, 0.30, 1.72 (different parts of the walk) |
+| test take 1 | 63.4 s, portrait, 83 m | 96.4 % in all | 3.71 to 3.89 | 0.80 to 0.87 |
 
 ## Part 3. Questions and short answers
 
@@ -160,13 +179,15 @@ sensor. They act on normalised coordinates (after dividing by the focal
 length), so they stay the same when the image is resized; only fx, fy, cx, cy
 scale. (METHOD 3.2, 3.7)
 
-**6. The test video was filmed in portrait. What did you do, and why?**
+**6. The test videos were filmed in portrait. What did you do, and why?**
 A phone stores the pixels as the sensor sees them, sideways, plus a flag that
 tells the player to rotate. We extract the frames without applying the flag,
 so they are on the same pixel grid as the calibration video. Rotating them
 would need a rotated camera model (fx and fy swapped, a new principal point,
 p1 and p2 changed). The effect on the result is only that the SLAM x axis
-points down instead of right; the alignment finds that by itself. (METHOD 4.2)
+points down instead of right; the alignment finds that by itself. Takes 3a
+and 3b are in landscape, like the calibration video: their flag is 0 and the
+same extraction applies. (METHOD 4.2)
 
 ### Time and GPS
 
@@ -178,8 +199,8 @@ UTC times, so every fix gets a time on the video's clock. A second estimate,
 the MP4 creation time minus the duration, agrees to 0.30 s. (METHOD 4.4)
 
 **8. Why not compute a frame's time as frame number divided by 30?**
-Phone video has a variable frame rate. Take 1 has 12 dropped frames, so that
-formula would be 0.38 s off by the end, about 0.5 m at walking speed. We read
+Phone video has a variable frame rate. Take 3a has 7 dropped frames, so that
+formula would be 0.22 s off by the end, about 0.3 m at walking speed. We read
 each frame's presentation timestamp with ffprobe. (METHOD 4.1)
 
 **9. Why convert GPS to ENU, and how?**
@@ -201,7 +222,7 @@ between fixes the GPS track is a straight chord, so it cuts corners.
 **11. How accurate is phone GPS, and what does that mean for your result?**
 Typically a few metres, and the error changes slowly, so neighbouring fixes
 are wrong in the same direction. A constant offset is absorbed by the
-translation of the alignment, so our error of 0.8 m is not absolute accuracy.
+translation of the alignment, so our error of 0.9 m is not absolute accuracy.
 It says how well the two shapes agree. GPS is our reference, not ground
 truth. (METHOD 1.4, 7.4)
 
@@ -217,8 +238,8 @@ mapping and place recognition. (Part 1)
 It needs two frames from different positions. It matches features, estimates
 the relative motion (homography or fundamental matrix, whichever fits
 better) and triangulates. Triangulation needs parallax, so standing still or
-turning on the spot gives nothing. That is why no pose exists before 2.27 s
-in take 1. (METHOD 1.3, Part 1)
+turning on the spot gives nothing. That is why no pose exists before 0.57 s
+in take 3a (3.03 s in take 3b). (METHOD 1.3, Part 1)
 
 **14. Why can a single camera not observe scale?**
 Enlarge the scene and the camera motion by the same factor and every image
@@ -229,8 +250,9 @@ or, as here, GPS. (METHOD 6.2)
 **15. Then what is one ORB-SLAM3 unit, and what does your scale factor mean?**
 ORB-SLAM3 scales the first map so that the median depth of its points is 1.
 So one unit is the median distance to the scene at initialisation, and our
-s = 3.7 to 3.9 m per unit says the scene was about 3.8 m away at the start.
-It differs per run and per map. (METHOD 5, 6.5)
+s = 15.7 to 15.8 m per unit says the first map points were about 16 m away.
+It differs per take, per run and per map: 7.0 to 7.2 in take 3b, 3.7 to 3.9
+in test take 1. (METHOD 5, 6.5)
 
 **16. What are the three threads of ORB-SLAM3?**
 Tracking (pose of every frame), local mapping (new points and local bundle
@@ -242,21 +264,22 @@ A keyframe is a frame kept in the map; most frames are only tracked and then
 dropped. Bundle adjustment refines camera poses and 3D points together by
 minimising the reprojection error of all observations. Running it on every
 frame would be too slow, so it runs on keyframes: locally after each new
-keyframe, globally after a loop. Take 1 kept about one frame in three.
+keyframe, globally after a loop. Take 3a kept about one frame in four.
 (Part 1)
 
 **18. What is the Atlas, and what happens when tracking is lost?**
 The Atlas holds several maps. On a failure ORB-SLAM3 tries to relocalise for
 up to 3 s. If that fails it starts a new map with a new origin and a new
-scale. The saved trajectory holds only the largest map. Run 2 of test take 2
-shows it: tracking was lost near 20 s, the first map was dropped, and the
-saved one starts at 20.3 s with a different scale. (METHOD 5, Part 1)
+scale. The saved trajectory holds only the largest map. Take 3b shows it:
+run 2 lost tracking at 31.3 s and run 1 at 57.8 s, each started new maps,
+and the saved file ends where the first map ends. Run 3 of the same video
+lost nothing. (METHOD 5, Part 1)
 
 **19. What is DBoW2? Did a loop close in your walk?**
 A bag-of-visual-words method: descriptors are sorted into words by a
 vocabulary tree, an image becomes a list of words, and similar images share
 words. ORB-SLAM3 uses it to recognise a place seen before. No loop closed in
-our runs. Take 1 is L-shaped and never revisits a place, so nothing
+our runs. Take 3a is L-shaped and never revisits a place, so nothing
 corrected the drift, which is why we can measure it. Test take 2 does walk
 one stretch twice in the same direction, but ORB-SLAM3 did not detect it (no
 `*Loop detected` in the logs), and its two passes drift apart. Walking a
@@ -267,9 +290,10 @@ sees a different view. (Part 1)
 The threads run in parallel, so which keyframes are made and when the
 optimisations run depends on timing. It is not randomness in the algorithm:
 the RANSAC of the initialisation uses a fixed seed
-[`TwoViewReconstruction.cc` 81], and all three runs of take 1 start from the
-same 174-point map. They then diverge: 588, 611 and 630 keyframes. We
-therefore run three times and report the spread: ATE 0.80 to 0.87 m.
+[`TwoViewReconstruction.cc` 81], and all three runs of take 3a start from the
+same 457-point map. They then diverge: 492, 492 and 490 keyframes. We
+therefore run three times and report the spread: ATE 0.86 to 0.96 m. Take 3b
+shows how far apart runs can end: 37 %, 72 % and 96 % of the frames tracked.
 (METHOD 5)
 
 **21. What exactly is in the trajectory file?**
@@ -296,9 +320,9 @@ gives a proper rotation. It matters for us because a walk on flat ground is
 nearly planar. (METHOD 6.4)
 
 **24. Why a 3D alignment with the GPS height set to zero, and not simply 2D?**
-The SLAM frame is the camera at its first keyframe, tilted and, in portrait,
-turned on its side. We do not know in advance which SLAM directions are
-horizontal, so no axis can simply be dropped. A full 3D rotation finds the
+The SLAM frame is the camera at its first keyframe: tilted, and turned on
+its side in the portrait test takes. We do not know in advance which SLAM
+directions are horizontal, so no axis can simply be dropped. A full 3D rotation finds the
 ground plane itself. Phone altitude is too noisy to use, so the target height
 is 0. (METHOD 6.3)
 
@@ -311,22 +335,23 @@ makes it look small. (METHOD 7.1, 7.3)
 
 **26. Why do the two trajectories disagree?**
 GPS noise and slow bias; GPS fixes only every 2 s, so corners are cut; scale
-drift of a single camera (the largest effect here, about 15 %); heading
+drift of a single camera (the largest effect here, about 21 %); heading
 drift; rolling shutter; calibration error; synchronisation error (0.3 s is
 0.4 m at walking speed). (METHOD 7.4)
 
 **27. What is drift, and how did you show it?**
 Small errors accumulate because each new pose builds on the previous ones.
 We align on the first 50 % of the walk only and apply that transform to
-everything: the error grows to 4.3 m by the end. We also fit the scale on
-10 s windows: it changes from 3.52 to 4.06 m per unit. (METHOD 7.3)
+everything: the error grows to 4.6 m by the end. We also fit the scale on
+10 s windows: it changes from 14.3 to 17.3 m per unit. (METHOD 7.3)
 
 **28. The brief suggests the first 30 %. Why did you use 50 %?**
 On this walk the first 30 % is a straight line, and points on a line cannot
-fix the rotation about that line. The fit tilted the second leg 8 m into the
-ground: an artefact of the alignment, not drift. 50 % includes the turn,
-which makes the rotation well determined. The same reason is behind the rule
-that the route needs a turn. (METHOD 1.5, 7.3)
+fix the rotation about that line. The fit tilted the second leg 13 m into the
+ground: an artefact of the alignment, not drift. 50 % reaches into the turn,
+which is enough to fix the rotation: it ends 3 deg from the whole-walk fit,
+against 24 deg for the 30 % fit. The same reason is behind the rule that the
+route needs a turn. (METHOD 1.5, 7.3)
 
 **29. What would an IMU or a second camera add?**
 An accelerometer measures in m/s², which makes the scale observable, and it

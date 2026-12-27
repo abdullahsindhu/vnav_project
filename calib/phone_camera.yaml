@@ -1,7 +1,7 @@
 %YAML:1.0
 
 # ORB-SLAM3 settings for the phone camera.
-# Written by scripts/02_calibrate_camera.py on 2026-12-12 from calibration take "joint"
+# Written by scripts/02_calibrate_camera.py on 2026-12-27 from calibration take "joint"
 # (97 views, RMS reprojection error 0.4030 px).
 # Do not edit by hand: change config.yaml and re-run step 02.
 

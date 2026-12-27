@@ -1,0 +1,46 @@
+{
+  "video_start_utc": "2026-12-27T11:17:52.752+00:00",
+  "video_start_utc_mp4": "2026-12-27T11:17:52.449+00:00",
+  "srt_minus_mp4_s": 0.302478,
+  "srt_start_spread_s": 0.0,
+  "utc_offset_h": 5,
+  "enu_origin_lat_lon_ele": [
+    33.52905286,
+    73.07451646,
+    460.47509765625
+  ],
+  "enu_check": {
+    "fix": 39,
+    "pymap3d_m": [
+      -14.468839384629435,
+      33.15679059763022,
+      -1.7313650920336805
+    ],
+    "by_hand_m": [
+      -14.468839384629435,
+      33.15679059724204,
+      -1.7313650922908888
+    ],
+    "max_difference_m": 3.8817660197310033e-10
+  },
+  "gpx_fixes_used": 44,
+  "gpx_first_last_t_s": [
+    -8.752,
+    70.248
+  ],
+  "gpx_interval_median_s": 2.0,
+  "gpx_repeated_positions": 0,
+  "srt_entries": 62,
+  "srt_repeated_positions": 6,
+  "frames": 1839,
+  "frames_by_flag": {
+    "measured": 34,
+    "interpolated": 1805,
+    "none": 0
+  },
+  "srt_vs_gpx_m": {
+    "median": 1.2392969903418432,
+    "p90": 1.6956008944902878,
+    "max": 1.9131289470494905
+  }
+}

@@ -1,6 +1,6 @@
 # Calibration report: take A4
 
-Video `data/raw/calib/calib_both.mp4`, frames 1920 x 1080, square size 25.0 mm (NOMINAL square size, not yet measured).
+Video `data/raw/calib/calib_both.mp4`, frames 1920 x 1080, square size 25.0 mm.
 
 | Step | Count |
 |---|---|
@@ -20,9 +20,9 @@ Video `data/raw/calib/calib_both.mp4`, frames 1920 x 1080, square size 25.0 mm (
 | p1, p2 (+- 1 sigma) | 0.00200 +- 0.00031, 0.00159 +- 0.00033 |
 | Board tilt (min, median, max) | 3, 14, 43 deg |
 | Horizontal, vertical field of view | 66.9, 40.6 deg |
-| Board distance (min, max) | 485, 821 mm (NOMINAL square size, not yet measured) |
+| Board distance (min, max) | 485, 821 mm |
 | Corner coverage | 42 of 48 cells |
-| Square-size check: max change in K with unit squares | 4.78e-07 px |
+| Square-size check: max change in K with unit squares | 7.78e-07 px |
 | Square-size check: distance ratio (expected 25.0) | 25.0000 |
 
 Figures: `corner_coverage.png`, `per_view_error.png`, `undistortion_check.png`.

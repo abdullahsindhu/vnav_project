@@ -100,10 +100,17 @@ Windows 11 ships WSLg, so Linux windows (the Pangolin viewer) open on the
 Windows desktop. In an interactive WSL terminal `DISPLAY` is set automatically.
 From a non-interactive shell (scripts started from Windows) set `DISPLAY=:0`.
 
-Without a display, run ORB-SLAM3 with the viewer off: `mono_euroc` accepts
-that through the settings file / command line as described in Phase 5
-(`scripts/run_orbslam3.sh`). `mono_tum`, used by the public test, always opens
-the viewer.
+The viewer is fixed in the source of each example program, not a setting:
+
+| Program | Viewer | Used by |
+|---|---|---|
+| `mono_euroc` | off (`mono_euroc.cc` line 83) | `scripts/run_orbslam3.sh`: the measured runs. Needs no display. |
+| `mono_tum` | on (`mono_tum.cc` line 50) | `setup/test_public_sequence.sh`, and `scripts/run_orbslam3_viewer.sh <take>` to watch ORB-SLAM3 work on one of our own takes |
+
+`scripts/run_orbslam3_viewer.sh` writes the frame list `mono_tum` reads
+(`rgb.txt`) from our `times.txt` and starts it with the same vocabulary, camera
+YAML and frames as the measured runs. It is for showing only: `mono_tum` saves
+the keyframes, not every frame.
 
 ## 7. Acceptance test on WSL
 

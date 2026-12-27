@@ -28,14 +28,21 @@ in `config.yaml`.
 | Frames and timestamps | `.venv/bin/python scripts/03_extract_frames.py --take <take>` | `data/processed/sequences/<take>/` |
 | GPS per frame | `.venv/bin/python scripts/04_sync_gps.py --take <take>` | `frame_gps.csv`, `results/sync/<take>/` |
 | ORB-SLAM3, 3 runs | `bash scripts/run_orbslam3.sh <take>` | `results/orbslam3/<take>/run<k>/` |
+| ORB-SLAM3 with the viewer window (to watch, not measured) | `bash scripts/run_orbslam3_viewer.sh <take>` | two windows: map and current frame |
 | Alignment to GPS | `.venv/bin/python scripts/05_align_trajectory.py --take <take>` | `results/alignment/<take>/` |
 | Figures and metrics | `.venv/bin/python scripts/06_results.py --take <take>` (downloads map tiles; `report.map.enabled: false` to skip) | `results/report/<take>/`, `results/metrics.json` |
 | Drift video | `.venv/bin/python scripts/07_drift_video.py --take <take>` | `results/report/<take>/drift_video.mp4` |
 
 ## Results
 
-Status (2026-12-22): **test take 1 only** (portrait test recording, 63 s,
-L-shaped walk of 83 m). The final landscape takes are still to be recorded.
+Status (2026-12-27). Two landscape takes were recorded on 2026-12-27 with
+Focus Infinity, the setting of the calibration video:
+
+- **test03a**, the main result: 61.5 s, an L-shaped walk of 76 m. All three
+  runs track 99.1 % of the frames in one map.
+- **test03b**: 76.1 s, the same L walked the other way, then a short
+  out-and-back, 95 m. ORB-SLAM3 lost tracking in two of its three runs.
+- test01 is the earlier portrait test take (63 s, 83 m), kept for comparison.
 
 Alignment: 3D similarity transform (Umeyama) of the ORB-SLAM3 camera centres
 onto GPS East-North with the height set to 0, fitted on the whole walk. ATE =
@@ -45,29 +52,43 @@ median ATE RMSE).
 
 | Take | Run | Frames tracked | Scale [m/unit] | ATE RMSE [m] | Mean [m] | Median [m] | Max [m] | GPS path [m] | SLAM path [m] |
 |---|---|---|---|---|---|---|---|---|---|
+| test03a | run1 * | 1823/1839 (99.1 %) | 15.72 | 0.91 | 0.78 | 0.75 | 2.23 | 76.1 | 78.5 |
+| test03a | run2 | 1823/1839 (99.1 %) | 15.65 | 0.96 | 0.83 | 0.79 | 2.37 | 76.1 | 78.0 |
+| test03a | run3 | 1823/1839 (99.1 %) | 15.80 | 0.86 | 0.73 | 0.70 | 2.12 | 76.1 | 79.0 |
+| test03b | run1 * | 1640/2281 (71.9 %) | 7.11 | 0.97 | 0.88 | 0.89 | 2.25 | 71.9 | 69.0 |
+| test03b | run2 | 848/2281 (37.2 %) | 7.05 | 0.30 | 0.27 | 0.27 | 0.57 | 37.6 | 38.1 |
+| test03b | run3 | 2190/2281 (96.0 %) | 7.23 | 1.72 | 1.47 | 1.56 | 3.64 | 95.4 | 94.9 |
 | test01 | run1 | 1823/1891 (96.4 %) | 3.71 | 0.80 | 0.71 | 0.60 | 2.01 | 82.5 | 83.8 |
 | test01 | run2 | 1823/1891 (96.4 %) | 3.89 | 0.87 | 0.78 | 0.65 | 2.22 | 82.5 | 84.1 |
 | test01 | run3 * | 1823/1891 (96.4 %) | 3.84 | 0.84 | 0.75 | 0.63 | 2.15 | 82.5 | 83.9 |
 
-Drift (run 3, METHOD.md 7.3). These rows are fitted on part of the walk only.
-The error columns are measured over the frames after that part. The first
-50 % is the headline result; d2/d1 near 0 means the frames used lie on a
+The rows of test03b are not comparable with each other. Run 2 lost tracking
+at 31.3 s and run 1 at 57.8 s; run 3 lost nothing. After a loss ORB-SLAM3
+starts a new map, and the saved trajectory holds only the largest map, so each
+row covers a different part of the walk (a shorter part gives a smaller ATE).
+The scale differs between takes because one ORB-SLAM3 unit is the median
+distance to the scene when that take's map was initialised.
+
+Drift on test03a (run 1, METHOD.md 7.3). These rows are fitted on part of the
+walk only. The error columns are measured over the frames after that part. The
+first 50 % is the headline result; d2/d1 near 0 means the frames used lie on a
 straight line, which leaves the rotation undetermined.
 
 | Aligned on | d2/d1 | Scale [m/unit] | RMSE after [m] | Error at the end [m] |
 |---|---|---|---|---|
-| **first 50 %** (includes the turn) | 0.11 | 3.58 | 3.01 | 4.28 |
-| first 30 % (straight leg only; rotation undetermined) | 0.0004 | 3.58 | 5.91 | 9.57 |
-| whole walk | 0.28 | 3.84 | | 0.58 |
+| **first 50 %** (to 31.0 s, reaches into the turn) | 0.024 | 14.86 | 2.47 | 4.64 |
+| first 30 % (to 18.8 s, straight leg only; rotation undetermined) | 0.0002 | 14.84 | 8.54 | 14.87 |
+| whole walk | 0.53 | 15.72 | | 1.78 |
 
-Scale fitted on 10 s windows alone ranges from 3.52 to 4.06 m per SLAM unit
-along the walk: monocular scale drift of about 15 %.
+Scale fitted on 10 s windows alone ranges from 14.3 to 17.3 m per SLAM unit
+along the walk: monocular scale drift of about 21 %.
 
-Figures for test take 1 (also as PDF):
-[overlay](results/report/test01/fig1_overlay.png),
-[error against time](results/report/test01/fig2_error.png),
-[ORB-SLAM3 before alignment](results/report/test01/fig3_raw_slam.png),
-[drift](results/report/test01/fig4_drift.png),
-[on the map](results/report/test01/fig5_map.png).
-The drift video is `results/report/test01/drift_video.mp4`. It is not in
+Figures (also as PDF), in `results/report/<take>/` for test03a, test03b and
+test01:
+[overlay](results/report/test03a/fig1_overlay.png),
+[error against time](results/report/test03a/fig2_error.png),
+[ORB-SLAM3 before alignment](results/report/test03a/fig3_raw_slam.png),
+[drift](results/report/test03a/fig4_drift.png),
+[on the map](results/report/test03a/fig5_map.png).
+The drift video is `results/report/<take>/drift_video.mp4`. It is not in
 the repository (`*.mp4` is gitignored); step 07 recreates it.

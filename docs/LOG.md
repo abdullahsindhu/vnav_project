@@ -957,3 +957,171 @@ test01 (L shape), wrong for test02. Checked on test02 run 1 (run 3 the same):
 This also revises the reading of test02 in the Phase 6 entry: its error
 rises from about 50 s, where the two U-turns (turning almost on the spot)
 begin, not only from the camera swing at 67 to 71 s.
+
+---
+
+## 2026-12-27: takes 3a and 3b (landscape), handout check before the demonstration
+
+User: "new videos and gps file is placed in folders test 03 and gps
+20261227.gpx". Demonstration and viva: 2026-12-28.
+
+### Confirmed by the group (closes open points)
+
+- **Focus.** The calibration video `calib_both.mp4` and today's walks were
+  recorded with Open Camera's Focus Infinity (user: "Yes both at infinity").
+  Closes the open point of 2026-12-11 and 2026-12-12. Not asked: the test
+  takes of 2026-12-22.
+- **Checkerboard squares.** Measured with a ruler, equal to the nominal sizes
+  (user: "printed checkerboard square was measured with scale and was
+  accurate"). `square_measured: true` for A4 and A3 in config.yaml. Step 02
+  re-run in WSL only to remove the "NOMINAL" label from the reports:
+  `calib/phone_camera.yaml` is identical except its date line (same 97 views,
+  RMS 0.4030 px, same parameter lines); `calibration_results.json` changed in
+  the flag and in digits beyond 1e-7 px (A4 fx 1453.3061287217638 ->
+  1453.3061287720673). Today's ORB-SLAM3 runs used the file of 2026-12-12.
+- **Video length.** The handout says "max 1 min"; the takes are 61.5 s and
+  76.1 s (the test takes 63.4 s and longer). User: "no issue for video
+  length". Nothing was cut.
+
+### Steps 03 and 04 (WSL)
+
+Files: `data/raw/test03/VID_20261227_161751.{mp4,srt}` (take `test03a`),
+`VID_20261227_161903.{mp4,srt}` (`test03b`), `data/raw/gps/20261227.gpx` (101
+fixes, one segment, 11:17:25 to 11:20:32 UTC, HDOP 0.5 to 0.7).
+
+| | test03a | test03b |
+|---|---|---|
+| Stored size, rotation flag | 1920 x 1080, 0 (landscape) | 1920 x 1080, 0 (landscape) |
+| Duration, frames | 61.5 s, 1839 | 76.1 s, 2281 |
+| Dropped-frame gaps | 7 | 3 |
+| Video start UTC from the SRT | 11:17:52.752 | 11:19:04.017 |
+| SRT start minus MP4 start | +0.302 s | +0.132 s |
+| GPX fixes used (every 2 s) | 44 | 51 |
+| Frames measured / interpolated / none | 34 / 1805 / 0 | 41 / 2240 / 0 |
+| SRT vs GPX position, median / p90 / max | 1.24 / 1.70 / 1.91 m | 0.41 / 0.59 / 0.91 m |
+| ENU hand check, difference | 4e-10 m | 7e-15 m |
+| SRT repeated positions | 6 | 1 |
+
+ffmpeg printed two "non monotonically increasing dts" warnings while
+extracting test03b; the frame count still equals ffprobe's. Open: test03a's
+SRT positions lie 1.2 m (median) from the GPX track, more than on the other
+takes; not looked into (the SRT is only a cross-check).
+
+Routes (GPS): test03a an L, east leg then north leg, 76 m. test03b the same
+L walked the other way, then a short out-and-back to the east, 95 m.
+
+### ORB-SLAM3 (`run_orbslam3.sh`, 3 runs each, calibration file of 2026-12-12)
+
+| Take | Run | Frames in the saved map | Copies | Keyframes | Maps | Saved map covers | Wall time |
+|---|---|---|---|---|---|---|---|
+| test03a | 1 | 1823 of 1839 (99.1 %) | 0 | 492 | 1 | 0.57 to 61.52 s | 353 s |
+| test03a | 2 | 1823 (99.1 %) | 0 | 492 | 1 | 0.57 to 61.52 s | 356 s |
+| test03a | 3 | 1823 (99.1 %) | 0 | 490 | 1 | 0.57 to 61.52 s | 308 s |
+| test03b | 1 | 1640 of 2281 (71.9 %) | 90 | 461 | 3 | 3.03 to 57.75 s | 332 s |
+| test03b | 2 | 848 (37.2 %) | 88 | 256 | 4 | 3.03 to 31.29 s | 306 s |
+| test03b | 3 | 2190 (96.0 %) | 0 | 675 | 1 | 3.03 to 76.08 s | 304 s |
+
+First map: "New Map created with 457 points" in all runs of test03a, "137
+points" in all runs of test03b (fixed RANSAC seed, as on test01).
+
+test03b, from the console logs. Each loss shows as `Fail to track local
+map!` printed 90 to 92 times (the 3 s of "recently lost" at 30 fps), then
+`Creation of new map`. Run 1: map 0 until 57.75 s (461 keyframes), then two
+more maps (map 1: 62 keyframes), one `SYSTEM-> Reseting active map in
+monocular case`. Run 2: map 0 until 31.29 s (256 keyframes), then three more
+maps, one reset, one `Relocalized!!`. Run 3: no failure message at all. Both
+runs with losses print the failure line 275 times (three losses each). No
+"Loop detected" or "Merge detected" in any of the six logs. Why run 2 failed
+at 31 s where runs 1 and 3 did not: not established; the difference between
+runs is thread timing only.
+
+Load during the runs: steps 05 and 06 of test03a were run in the first
+minutes of test03b run 1. Runs 2 and 3 had the machine to themselves and gave
+the smallest and the largest coverage, so that extra load does not explain
+the spread.
+
+### Step 05, alignment (whole walk, vertical = zero)
+
+| Take | Run | Pairs | Scale [m/unit] | Angle [deg] | RMSE 3D [m] | Median h [m] | Max h [m] | evo: \|dR\|, \|dt\| max |
+|---|---|---|---|---|---|---|---|---|
+| test03a | 1 | 1823 | 15.7157 | 133.2 | 0.909 | 0.750 | 2.225 | 4.4e-09, 3.6e-09 |
+| test03a | 2 | 1823 | 15.6516 | 133.1 | 0.961 | 0.794 | 2.367 | 4.3e-09, 4.6e-09 |
+| test03a | 3 | 1823 | 15.7972 | 133.3 | 0.855 | 0.701 | 2.115 | 4.7e-09, 3.1e-09 |
+| test03b | 1 | 1640 | 7.1132 | 160.1 | 0.966 | 0.885 | 2.249 | 5.0e-09, 4.9e-09 |
+| test03b | 2 | 848 | 7.0476 | 157.9 | 0.300 | 0.270 | 0.567 | 4.8e-09, 2.0e-09 |
+| test03b | 3 | 2190 | 7.2326 | 161.6 | 1.719 | 1.558 | 3.606 | 4.7e-09, 4.9e-09 |
+
+evo's scale and RMSE equal ours to the digits printed. The rows of test03b
+cover different parts of the walk and are not comparable. The scale is 15.7
+on test03a, 7.1 on test03b and 3.8 on test01: one unit is the median depth of
+the first map of that take.
+
+### Step 06, figures and metrics
+
+Representative run (median ATE RMSE): test03a run 1, test03b run 1. For
+test03b this rule picks a run that covers 72 % of the walk; the complete run
+is run 3. The rule compares runs of different coverage; left as it is, to
+decide if test03b is to be shown.
+
+test03a run 1: error parts RMS along 0.779, cross 0.466, vertical 0.043 m;
+path GPS 76.1 m, SLAM 78.5 m. Whole-walk fit d2/d1 0.53, error at the last
+frame 1.78 m.
+
+| test03a run 1, aligned on | Ends | d2/d1 | Scale | Rotation vs whole walk | RMSE after (3D / horizontal) | Error at the end | Lowest height |
+|---|---|---|---|---|---|---|---|
+| first 50 % | 31.0 s | 0.024 | 14.855 | 3.0 deg | 2.47 / 2.45 m | 4.64 m | -0.1 m |
+| first 30 % | 18.8 s | 0.0002 | 14.841 | 24.1 deg | 8.54 / 3.59 m | 14.87 m | -13.2 m |
+
+Local scale, 10 s windows (run 1): 14.28, 15.39, 14.77, 15.70, 17.32, 17.34
+(ratio 1.21). The 50 % window ends inside the turn on this take.
+
+Map: OpenStreetMap tiles downloaded for both takes and looked at (real map,
+not the "Access blocked" picture); plane vs ENU 2.55 mm and 3.16 mm. Both
+legs of test03a lie on the mapped roads. Step 07: `drift_video.mp4` for both
+(608 and 547 frames); one frame of test03a's checked: the landscape frame is
+shown as stored.
+
+### New: viewer run for the demonstration
+
+Our measured runs use `mono_euroc`, whose source switches the viewer off, so
+a live run shows only a console. `scripts/run_orbslam3_viewer.sh <take>`
+runs the other unmodified example, `mono_tum` (viewer on, `mono_tum.cc` line
+50), on the same frames, vocabulary and camera YAML. Read in `mono_tum.cc`:
+the frame list is `<sequence>/rgb.txt`, three lines skipped, then `<time in
+s> <file relative to the sequence folder>` (lines 157 to 184); frames are
+loaded with IMREAD_UNCHANGED and fed at their recorded pace, as in
+`mono_euroc`. The script writes `rgb.txt` from `times.txt`. `mono_tum` saves
+keyframes only, so this run is for showing, not for numbers; its output goes
+to `data/processed/viewer_demo/` (gitignored).
+
+Test on WSLg (`DISPLAY=:0`), test03a, stopped after 100 s: the log shows
+"Starting the Viewer", then "New Map created with 457 points", the same first
+map as the measured runs. Not checked: what the two windows look like (to be
+looked at by the group), and the exit crash known from the public test.
+
+### Handout check ("Semester Project VNAV 2026.pdf", read again)
+
+| Handout | State |
+|---|---|
+| Video while moving, max 1 min | 61.5 s and 76.1 s; accepted by the user |
+| GPS at a good frequency | GPX every 2 s (source), SRT every 1 s (cross-check) |
+| Frames linked to GPS | every frame has a position, flagged measured or interpolated |
+| ORB-SLAM3 visual only, pose file | `CameraTrajectory.txt`, one 6-DoF pose per tracked frame |
+| Both trajectories in one frame and unit | figures 1 to 5 per take, metres, East-North |
+| Calibration with autofocus off | done, Focus Infinity confirmed |
+
+### Documents
+
+README results rewritten for the three takes; VIVA_PREP Part 2 and the
+numbers inside the answers moved to take 3a, with take 3b as the example of
+a tracking loss; PORTING_TO_WSL section 6 corrected (it said `mono_euroc`
+takes the viewer setting from the settings file or command line; it is fixed
+in the source of each example). METHOD.md section 7 still uses test take 1
+as its worked example.
+
+### Open points
+
+- Nothing of today is committed yet.
+- Which take to show: test03a recommended (three consistent runs).
+- Not approved, not done: time-offset estimation; a debug patch to see why
+  no loop closed on test02.

@@ -21,9 +21,9 @@ checkerboard:
 calibration:
   # One entry per calibration recording. Both are processed and compared; the
   # ORB-SLAM3 camera YAML is written from `primary`.
-  # square_mm: the printed square size. Replace the nominal value by the ruler
-  # measurement (docs/RECORDING_PROTOCOL.md, section 5). It does not change the
-  # intrinsics, only the board-to-camera distances in the report.
+  # square_mm: the printed square size, checked with a ruler (group, reported
+  # 2026-12-27: the printed squares match the nominal size). It does not change
+  # the intrinsics, only the board-to-camera distances in the report.
   # start_s / end_s: time window of the take in seconds from the start of the
   # video (null = whole video). One video that shows several boards one after
   # the other is listed once per board, same `video`, different windows.
@@ -32,8 +32,8 @@ calibration:
   # The first recordings A3.mp4 / A4.mp4 (2026-12-11, almost no tilt) were
   # deleted on 2026-12-12; their numbers are in docs/LOG.md.
   takes:
-    - {name: A4, video: data/raw/calib/calib_both.mp4, start_s: 0, end_s: 85, square_mm: 25.0, square_measured: false}
-    - {name: A3, video: data/raw/calib/calib_both.mp4, start_s: 85, end_s: null, square_mm: 35.0, square_measured: false}
+    - {name: A4, video: data/raw/calib/calib_both.mp4, start_s: 0, end_s: 85, square_mm: 25.0, square_measured: true}
+    - {name: A3, video: data/raw/calib/calib_both.mp4, start_s: 85, end_s: null, square_mm: 35.0, square_measured: true}
   # primary: the take whose intrinsics go into the ORB-SLAM3 YAML. "joint" is
   # the calibration on the views of all takes pooled (unit squares: the square
   # size does not enter the intrinsics, docs/METHOD.md 3.5). Decided 2026-12-12.
@@ -67,6 +67,10 @@ trajectory:
   takes:
     - {name: test01, video: data/raw/test01/VID_20261222_141842.mp4, srt: data/raw/test01/VID_20261222_141842.srt, gpx: data/raw/gps/20261222.gpx}
     - {name: test02, video: data/raw/test02/VID_20261222_142002.mp4, srt: data/raw/test02/VID_20261222_142002.srt, gpx: data/raw/gps/20261222.gpx}
+    # test03a / test03b (2026-12-27): two recordings in LANDSCAPE (no rotation
+    # flag), 61.5 s and 76.1 s, both in the folder data/raw/test03/.
+    - {name: test03a, video: data/raw/test03/VID_20261227_161751.mp4, srt: data/raw/test03/VID_20261227_161751.srt, gpx: data/raw/gps/20261227.gpx}
+    - {name: test03b, video: data/raw/test03/VID_20261227_161903.mp4, srt: data/raw/test03/VID_20261227_161903.srt, gpx: data/raw/gps/20261227.gpx}
   # Step 03 output, one folder per take in the layout mono_euroc reads
   # (Examples/Monocular/mono_euroc.cc): <take>/mav0/cam0/data/<t_ns>.png and
   # <take>/times.txt with one t_ns per line. t_ns = nanoseconds since the start

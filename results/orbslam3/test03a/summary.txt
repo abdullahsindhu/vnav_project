@@ -1,0 +1,3 @@
+run 1: 1823 of 1839 frames in the saved map (99.1 %) plus 0 repeated copies, 492 keyframes, 1 map(s) created, 1 initialisation(s), 0 local-map failures; saved map covers t = 0.57 to 61.52 s of 0.04 to 61.52 s; wall time 353 s
+run 2: 1823 of 1839 frames in the saved map (99.1 %) plus 0 repeated copies, 492 keyframes, 1 map(s) created, 1 initialisation(s), 0 local-map failures; saved map covers t = 0.57 to 61.52 s of 0.04 to 61.52 s; wall time 356 s
+run 3: 1823 of 1839 frames in the saved map (99.1 %) plus 0 repeated copies, 490 keyframes, 1 map(s) created, 1 initialisation(s), 0 local-map failures; saved map covers t = 0.57 to 61.52 s of 0.04 to 61.52 s; wall time 308 s
