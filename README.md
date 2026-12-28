@@ -11,7 +11,8 @@ The maths and the reasoning behind every step are in
 [config.yaml](config.yaml). Questions and answers for the oral exam are in
 [docs/VIVA_PREP.md](docs/VIVA_PREP.md). The commands to type in a
 demonstration, with what each one shows, are in
-[docs/COMMANDS.md](docs/COMMANDS.md).
+[docs/COMMANDS.md](docs/COMMANDS.md). Questions the instructor asked in the
+demonstrations are in [docs/INSTRUCTOR_QUESTIONS.md](docs/INSTRUCTOR_QUESTIONS.md).
 
 ## Running it
 

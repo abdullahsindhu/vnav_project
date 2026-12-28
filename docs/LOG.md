@@ -1206,3 +1206,16 @@ date) as modified; the PNGs, `metrics.json` and the sync files are
 byte-identical. Ctrl+C in the terminal ends a viewer run and leaves no
 `mono_tum` process (tested by sending the same signal after 30 s). Not timed:
 a complete viewer run, step 07, the calibration steps, the public test.
+
+### Instructor questions
+
+`docs/INSTRUCTOR_QUESTIONS.md`: questions the instructor asked other groups
+today, each with a short answer and a command that shows it. So far: how the
+GPS coordinates were obtained, their form, how GPS is linked to the frames,
+print the covariance matrix, print the pose. Read from the raw file for it:
+`20261227.gpx` is GPX 1.0 from GPSLogger 138, 101 fixes, latitude and
+longitude with 7 to 8 decimals, 12 to 33 satellites, HDOP 0.5 to 0.7. The
+cross-covariance of run 1 of test03a (rows E, N, U; columns SLAM x, y, z):
+(-1.8149, 0.1267, -4.9214), (9.4071, -0.3544, -3.0875), (0, 0, 0); singular
+values 9.9098, 5.2419, 0. `docs/COMMANDS.md` got the covariance command and a
+note on the "No module named 'yaml'" error (wrong Python).
