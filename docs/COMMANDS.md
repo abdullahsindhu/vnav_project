@@ -19,6 +19,10 @@ cd ~/vnav_project
 All commands below are typed there, in that folder. ORB-SLAM3 is built only
 inside Ubuntu (WSL2); Windows just shows the windows.
 
+`ModuleNotFoundError: No module named 'yaml'` means the command was started
+with the wrong Python: the Windows one, or plain `python` in Ubuntu. Start
+every Python step with `.venv/bin/python`, in the WSL terminal.
+
 Takes: `test03a` is the main result. `test03b`, `test01` and `test02` are
 the other takes; put their name in place of `test03a` in any command.
 
@@ -34,6 +38,7 @@ the other takes; put their name in place of `test03a` in any command.
 | run the GPS synchronisation | `.venv/bin/python scripts/04_sync_gps.py --take test03a` |
 | run the alignment | `.venv/bin/python scripts/05_align_trajectory.py --take test03a` |
 | check the alignment with evo | see section 6 |
+| print the covariance matrix | see section 6 |
 | make the figures and numbers | `.venv/bin/python scripts/06_results.py --take test03a` |
 | open the figures | `explorer.exe "$(wslpath -w results/report/test03a)"` |
 | show the calibration | `cat calib/phone_camera.yaml` |
@@ -212,6 +217,43 @@ The transform itself, and the function:
 cat results/alignment/test03a/run1/alignment.json
 sed -n 47,65p scripts/05_align_trajectory.py
 ```
+
+The covariance matrix that Umeyama decomposes (`cov`, line 56 of the script),
+printed for run 1. Paste the whole block:
+
+```bash
+.venv/bin/python -c "
+import numpy as np
+np.set_printoptions(precision=4, suppress=True)
+x = np.loadtxt('results/alignment/test03a/run1/slam_tum.txt')[:, 1:4]
+y = np.loadtxt('results/alignment/test03a/run1/gps_tum.txt')[:, 1:4]
+xc, yc = x - x.mean(0), y - y.mean(0)
+cov = yc.T @ xc / len(x)
+print(cov)
+print('singular values:', np.linalg.svd(cov)[1])
+"
+```
+
+It prints
+
+```
+[[-1.8149  0.1267 -4.9214]
+ [ 9.4071 -0.3544 -3.0875]
+ [ 0.      0.      0.    ]]
+singular values: [9.9098 5.2419 0.    ]
+```
+
+- It is the cross-covariance of the 1823 paired positions, centred on their
+  means: rows are GPS East, North, Up; columns are SLAM x, y, z. `x` and `y`
+  are the two files the script wrote for evo, the same pairs it aligned.
+- The Up row is zero because the GPS height is set to 0 (phone altitude is
+  too noisy).
+- Two singular values are not zero: the walk spreads in two directions (the
+  L shape), which is enough to determine the rotation.
+- The scale comes from them: their sum divided by the variance of the SLAM
+  points is 15.72 m per SLAM unit.
+- ORB-SLAM3 itself writes no covariance (uncertainty) of its poses; the pose
+  file holds only the poses.
 
 evo by hand, to show the cross-check is independent of our code:
 
