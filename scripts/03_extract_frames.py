@@ -37,11 +37,13 @@ from pathlib import Path
 import numpy as np
 import yaml
 
+# The repository root: this file is in scripts/, so go two levels up.
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def probe_video(video):
     """Return size, time base, frame rates, start time and rotation flag of the first video stream."""
+    # Ask ffprobe for the properties of the first video stream (v:0), answered as JSON.
     cmd = ["ffprobe", "-v", "error", "-select_streams", "v:0",
            "-show_entries", "stream=width,height,time_base,r_frame_rate,avg_frame_rate,nb_frames,"
                             "start_pts,duration:stream_tags=rotate:stream_side_data=rotation",
@@ -66,9 +68,11 @@ def frame_pts(video):
     holds one frame; packets are stored in decoding order, so they are sorted
     by PTS to get presentation order. extract_frames() checks that ffmpeg
     writes exactly this many frames."""
+    # "packet=pts": print only the presentation timestamp of every packet.
     cmd = ["ffprobe", "-v", "error", "-select_streams", "v:0",
            "-show_entries", "packet=pts", "-of", "json", str(video)]
     packets = json.loads(subprocess.run(cmd, check=True, capture_output=True, text=True).stdout)["packets"]
+    # Sort into display order, and make sure that no two frames claim the same time.
     pts = sorted(int(p["pts"]) for p in packets)
     if len(set(pts)) != len(pts):
         raise RuntimeError(f"{video}: two frames have the same PTS")
@@ -77,6 +81,7 @@ def frame_pts(video):
 
 def pts_to_ns(pts, time_base):
     """Exact conversion of PTS ticks to integer nanoseconds (Fraction avoids floating-point rounding)."""
+    # ticks x seconds per tick x 1e9 = nanoseconds. Fraction("1/90000") is exact; a float would not be.
     return [round(p * Fraction(time_base) * 10**9) for p in pts]
 
 
@@ -89,6 +94,7 @@ def extract_frames(video, data_dir, n_expected):
            "-fps_mode", "passthrough",      # write each decoded frame once: no duplicates, no drops
            "-start_number", "0", str(data_dir / "tmp_%06d.png")]
     subprocess.run(cmd, check=True)
+    # ffmpeg numbered the files 0, 1, 2, ... in display order, the order of the sorted timestamps.
     frames = sorted(data_dir.glob("tmp_*.png"))
     if len(frames) != n_expected:
         raise RuntimeError(f"ffmpeg wrote {len(frames)} frames, ffprobe counted {n_expected}")
@@ -97,6 +103,7 @@ def extract_frames(video, data_dir, n_expected):
 
 def interval_stats(t_ns):
     """Frame interval statistics in milliseconds; a gap is an interval longer than 1.5 x the median."""
+    # Time between consecutive frames. At 30 fps it is 33.3 ms; a dropped frame shows as about 66.7 ms.
     dt_ms = np.diff(np.array(t_ns, dtype=np.int64)) / 1e6
     median = float(np.median(dt_ms))
     return {"median_ms": median, "min_ms": float(dt_ms.min()), "max_ms": float(dt_ms.max()),
@@ -116,6 +123,7 @@ def process_take(take, frames_root, calib_size):
         raise RuntimeError(f"stored frame size {info['width']} x {info['height']} differs from the "
                            f"calibration image size {calib_size[0]} x {calib_size[1]}")
 
+    # One timestamp per frame: in ticks (pts) and in nanoseconds since the video start (t_ns).
     pts = frame_pts(video)
     t_ns = pts_to_ns(pts, info["time_base"])
     if out.exists():
@@ -123,6 +131,7 @@ def process_take(take, frames_root, calib_size):
     data_dir = out / "mav0" / "cam0" / "data"
     tmp_frames = extract_frames(video, data_dir, len(pts))
 
+    # Rename every frame from its running number to its own time in nanoseconds.
     rows = []
     for i, (f, p, t) in enumerate(zip(tmp_frames, pts, t_ns)):
         target = data_dir / f"{t}.png"
@@ -130,11 +139,13 @@ def process_take(take, frames_root, calib_size):
         rows.append([i, p, f"{t / 1e9:.9f}", t, str(target.relative_to(out))])
     # times.txt: exactly the file names without ".png", one per line, as mono_euroc expects.
     (out / "times.txt").write_text("".join(f"{t}\n" for t in t_ns))
+    # frames.csv: the same list with the frame index, for step 04 and for people to read.
     with open(out / "frames.csv", "w", newline="") as fh:
         writer = csv.writer(fh)
         writer.writerow(["frame_index", "pts", "t_s", "t_ns", "image_file"])
         writer.writerows(rows)
 
+    # video_info.json: what later steps need to know about the video (rotation flag, frame interval).
     info.update({"video": take["video"], "n_frames": len(t_ns), "first_t_s": t_ns[0] / 1e9,
                  "last_t_s": t_ns[-1] / 1e9, "autorotate": False, "intervals": interval_stats(t_ns)})
     (out / "video_info.json").write_text(json.dumps(info, indent=2))
@@ -158,6 +169,7 @@ def main():
     results = json.loads((REPO_ROOT / calib["results_json"]).read_text())
     calib_size = results[calib["primary"]]["image_size"]
 
+    # All takes of config.yaml, or only the one named with --take.
     takes = [t for t in traj["takes"] if args.take in (None, t["name"])]
     if not takes:
         raise SystemExit(f"no take named {args.take} in config.yaml")

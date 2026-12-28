@@ -6,6 +6,7 @@
 #   bash setup/build_orbslam3.sh            # fetch, patch, build everything
 #   bash setup/build_orbslam3.sh fetch      # only download the sources
 #   JOBS=4 bash setup/build_orbslam3.sh     # limit parallel compile jobs
+# Stop at the first error (-e), at an unset variable (-u), and when any part of a pipe fails (pipefail).
 set -euo pipefail
 
 # ---------------------------------------------------------------- pinned versions
@@ -15,6 +16,7 @@ PANGOLIN_URL=https://github.com/stevenlovegrove/Pangolin.git
 PANGOLIN_TAG=v0.9.1    # v0.8 does not compile with GCC 13 (missing #include <cstdint>); fixed upstream in v0.9.1
 PANGOLIN_COMMIT=7364b59a58045d1c429b146e44f6f088fd1cc518
 
+# The repository root, wherever the script is started from.
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 TP=$REPO/third_party
 PATCHES=$REPO/setup/patches
@@ -36,6 +38,7 @@ if [ -z "${JOBS:-}" ]; then
   [ "$JOBS" -ge 1 ] || JOBS=1
 fi
 
+# Print a headline for each step.
 step() { echo; echo "=== $* ==="; }
 
 # ---------------------------------------------------------------- fetch
@@ -74,6 +77,7 @@ apply_patches() {
   local target=$1 dir=$2 p
   for p in "$PATCHES/$target"-*.patch; do
     [ -e "$p" ] || continue
+    # If the patch could be taken out again, it is already in: do not apply it twice.
     if git -C "$dir" apply --reverse --check "$p" 2>/dev/null; then
       echo "already applied: $(basename "$p")"
     else
@@ -153,9 +157,11 @@ write_versions() {
 }
 
 # ---------------------------------------------------------------- main
+# Download first. With the argument "fetch" the script stops after that.
 fetch_sources
 [ "${1:-}" = "fetch" ] && exit 0
 
+# Stop early, with a clear message, if a system package is missing.
 for pkg in libeigen3-dev libopencv-dev libboost-serialization-dev libglew-dev; do
   dpkg -s "$pkg" > /dev/null 2>&1 || { echo "ERROR: $pkg is missing. Run: bash setup/install_deps.sh"; exit 1; }
 done

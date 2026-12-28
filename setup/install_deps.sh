@@ -3,6 +3,7 @@
 # This is the only step that needs sudo. Safe to re-run: apt skips what is installed.
 #
 #   bash setup/install_deps.sh
+# Stop at the first error (-e), at an unset variable (-u), and when any part of a pipe fails (pipefail).
 set -euo pipefail
 
 PACKAGES=(
@@ -25,6 +26,7 @@ PACKAGES=(
   python3-venv python3-dev
 )
 
+# Refresh the package list, then install everything named above.
 sudo apt-get update
 sudo apt-get install -y "${PACKAGES[@]}"
 

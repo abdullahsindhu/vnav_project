@@ -29,6 +29,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import yaml
 
+# The repository root: this file is in scripts/, so go two levels up.
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -39,7 +40,9 @@ def board_points(inner_cols, inner_rows, square):
     Units are those of `square` (millimetres). Order: row by row, left to right,
     the same order in which OpenCV returns the detected corners.
     """
+    # Column and row number of every inner corner: (0,0), (1,0), ... (8,5) for a 9 x 6 board.
     cols, rows = np.meshgrid(np.arange(inner_cols), np.arange(inner_rows))
+    # One row per corner: (column, row, 0). Times the square size this is X, Y, Z on the board.
     pts = np.stack([cols.ravel(), rows.ravel(), np.zeros(inner_cols * inner_rows)], axis=1)
     return (pts * square).astype(np.float32)
 
@@ -51,8 +54,10 @@ def detect_corners(gray, pattern):
     the image intensities, so its result is already sub-pixel accurate and no
     separate cornerSubPix step is needed.
     """
+    # NORMALIZE_IMAGE evens out the lighting, EXHAUSTIVE searches harder, ACCURACY refines the corners.
     flags = cv2.CALIB_CB_NORMALIZE_IMAGE | cv2.CALIB_CB_EXHAUSTIVE | cv2.CALIB_CB_ACCURACY
     found, corners = cv2.findChessboardCornersSB(gray, pattern, flags)
+    # OpenCV returns the corners as (N, 1, 2); reshape to a plain list of N pixel positions (u, v).
     return corners.reshape(-1, 2) if found else None
 
 
@@ -65,7 +70,9 @@ def select_spread_views(corner_sets, min_motion_px, max_views):
     information and would over-weight one pose in the least squares.
     """
     kept = []
+    # Go through the views in time order. Keep a view only if it differs enough from every view kept so far.
     for i, corners in enumerate(corner_sets):
+        # Mean distance, in pixels, that the corners moved between this view and each kept view.
         motion = [np.linalg.norm(corners - corner_sets[j], axis=1).mean() for j in kept]
         if not kept or min(motion) >= min_motion_px:
             kept.append(i)
@@ -83,6 +90,10 @@ def calibrate(obj_pts, img_pts, image_size):
     A large sigma with a small RMS means the data fit well but do not pin the
     parameter down (poor conditioning).
     """
+    # obj_pts: the known 3D corners of the board, once per view. img_pts: where they were found in the image.
+    # The two None mean "no starting guess": OpenCV finds K by Zhang's method, then refines K, the
+    # distortion and all board poses together. Returned: the RMS error, K, the distortion coefficients
+    # and the pose of the board in every view (rvecs = rotation, tvecs = translation).
     rms, K, dist, rvecs, tvecs, std_intrinsics, _, _ = cv2.calibrateCameraExtended(
         obj_pts, img_pts, image_size, None, None)
     return rms, K, dist.ravel(), rvecs, tvecs, std_intrinsics.ravel()
@@ -93,7 +104,9 @@ def per_view_rms(obj_pts, img_pts, rvecs, tvecs, K, dist):
     estimated pose and intrinsics, compare with the detected corners."""
     errors = []
     for obj, img, rvec, tvec in zip(obj_pts, img_pts, rvecs, tvecs):
+        # Where the model says the corners should be in this view ...
         proj, _ = cv2.projectPoints(obj, rvec, tvec, K, dist)
+        # ... against where they were detected: squared distance per corner, then the mean, then the root.
         errors.append(np.sqrt(np.mean(np.sum((proj.reshape(-1, 2) - img) ** 2, axis=1))))
     return np.array(errors)
 
@@ -102,19 +115,23 @@ def view_tilts_deg(rvecs):
     """Angle between the board normal and the optical axis for each view (0 = board faces the camera)."""
     tilts = []
     for rvec in rvecs:
+        # rvec is a rotation written as (axis x angle); Rodrigues turns it into a 3 x 3 matrix.
         R, _ = cv2.Rodrigues(rvec)
         normal = R[:, 2]  # the board's Z axis expressed in the camera frame
+        # The optical axis is (0, 0, 1) in the camera frame, so the angle to it comes from the z part of the normal.
         tilts.append(np.degrees(np.arccos(abs(normal[2]))))
     return np.array(tilts)
 
 
 def calibrate_with_outlier_removal(obj_pts, img_pts, image_size, factor, max_rounds=3):
     """Calibrate, drop the views whose RMS is above factor x the overall RMS, repeat until none are dropped."""
+    # use: the views still in the calibration. removed: the ones thrown out.
     use = list(range(len(img_pts)))
     removed = []
     for _ in range(max_rounds):
         rms, K, dist, rvecs, tvecs, std = calibrate([obj_pts[i] for i in use], [img_pts[i] for i in use], image_size)
         view_rms = per_view_rms([obj_pts[i] for i in use], [img_pts[i] for i in use], rvecs, tvecs, K, dist)
+        # A view whose own error is far above the overall error has a problem (blur, bent board, wrong corner).
         bad = [use[k] for k in np.where(view_rms > factor * rms)[0]]
         if not bad:
             break
@@ -125,8 +142,10 @@ def calibrate_with_outlier_removal(obj_pts, img_pts, image_size, factor, max_rou
 
 def square_size_check(obj_pts, img_pts, image_size, K_ref, tvecs_ref, square):
     """Calibrate again with unit squares. K must stay the same; only the distances scale by 1/square."""
+    # The same views, but the board is described with squares of size 1 instead of `square` mm.
     _, K_unit, _, _, tvecs_unit, _ = calibrate([o / square for o in obj_pts], img_pts, image_size)
     max_dK = float(np.abs(K_unit - K_ref).max())
+    # Board-to-camera distance of the first view in mm, over the same distance counted in squares.
     distance_ratio = float(np.linalg.norm(tvecs_ref[0]) / np.linalg.norm(tvecs_unit[0]))
     return max_dK, distance_ratio
 
@@ -135,11 +154,13 @@ def square_size_check(obj_pts, img_pts, image_size, K_ref, tvecs_ref, square):
 def plot_coverage(img_pts, image_size, grid, out):
     """All used corners over the image area, and how many grid cells contain at least one corner."""
     w, h = image_size
+    # Which grid cell does each corner fall into? Count the cells that got at least one corner.
     all_pts = np.vstack(img_pts)
     cell_x = np.minimum((all_pts[:, 0] / w * grid[0]).astype(int), grid[0] - 1)
     cell_y = np.minimum((all_pts[:, 1] / h * grid[1]).astype(int), grid[1] - 1)
     occupied = len(set(zip(cell_x, cell_y)))
 
+    # Draw every corner as a dot, coloured by the time of its view.
     fig, ax = plt.subplots(figsize=(8, 8 * h / w + 0.6))
     for k, pts in enumerate(img_pts):
         ax.scatter(pts[:, 0], pts[:, 1], s=4, color=plt.cm.viridis(k / max(1, len(img_pts) - 1)))
@@ -161,6 +182,7 @@ def plot_coverage(img_pts, image_size, grid, out):
 
 def plot_view_errors(view_rms, labels, rms, out):
     fig, ax = plt.subplots(figsize=(10, 3.5))
+    # One bar per view, and a dashed line at the overall RMS for comparison.
     ax.bar(range(len(view_rms)), view_rms, color="steelblue")
     ax.axhline(rms, color="k", ls="--", lw=1, label=f"overall RMS {rms:.3f} px")
     ax.set_xticks(range(len(view_rms)))
@@ -176,6 +198,7 @@ def plot_view_errors(view_rms, labels, rms, out):
 def undistortion_check(frame_path, K, dist, out):
     """Original and undistorted frame side by side. Straight edges must look straight on the right."""
     img = cv2.imread(str(frame_path))
+    # cv2.undistort removes the lens distortion using K and the coefficients. Both images side by side.
     both = np.hstack([img, cv2.undistort(img, K, dist)])
     cv2.putText(both, "original", (20, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.5, (0, 255, 0), 3)
     cv2.putText(both, "undistorted", (img.shape[1] + 20, 50), cv2.FONT_HERSHEY_SIMPLEX, 1.5, (0, 255, 0), 3)
@@ -186,6 +209,8 @@ def intrinsics_lines(result, image_size):
     """Markdown table rows for the estimated intrinsics (shared by the take and joint reports)."""
     K, dist, sd = np.array(result["K"]), result["dist"], result["std"]
     w, h = image_size
+    # Field of view from the pinhole model: the angle under which half the image is seen from the
+    # focal length, times two.
     hfov = 2 * np.degrees(np.arctan(w / (2 * K[0, 0])))
     vfov = 2 * np.degrees(np.arctan(h / (2 * K[1, 1])))
     return [
@@ -321,6 +346,7 @@ RESIZE_OFF = """# Processing resolution: full calibration resolution (set orbsla
 
 
 def write_orbslam3_yaml(path, name, result, image_size, slam_cfg):
+    # Fill the template above with the calibration numbers and the ORB-SLAM3 settings of config.yaml.
     K, dist = np.array(result["K"]), result["dist"]
     if slam_cfg.get("new_width"):
         resize_block = RESIZE_ON.format(new_width=slam_cfg["new_width"], new_height=slam_cfg["new_height"])
@@ -346,6 +372,7 @@ def process_take(take, cfg, pattern, root):
     report_dir.mkdir(parents=True, exist_ok=True)
     square = float(take["square_mm"])
 
+    # Step 1: find the checkerboard corners in every frame kept by step 01.
     frames = sorted(frames_dir.glob("*.png"))  # the rejected/ subfolder is not included
     if not frames:
         raise SystemExit(f"no frames in {frames_dir}; run scripts/01_extract_calib_frames.py first")
@@ -359,17 +386,20 @@ def process_take(take, cfg, pattern, root):
             labels.append(f.stem)
     print(f"[{name}] board found in {len(detected)} of {len(frames)} frames ({image_size[0]}x{image_size[1]})")
 
+    # Step 2: keep well-spread views only. The 3D board points are the same for every view.
     selected = select_spread_views(detected, cfg["min_corner_motion_px"], cfg["max_views"])
     img_pts = [detected[i] for i in selected]
     sel_labels = [labels[i] for i in selected]
     obj_pts = [board_points(pattern[0], pattern[1], square)] * len(img_pts)
     print(f"  {len(selected)} well-spread views selected, {len(detected) - len(selected)} near-duplicates dropped")
 
+    # Steps 3 and 4: calibrate, remove outlier views, calibrate again.
     res = calibrate_with_outlier_removal(obj_pts, img_pts, image_size, cfg["outlier_factor"])
     used_pts = [img_pts[i] for i in res["used"]]
     used_labels = [sel_labels[i] for i in res["used"]]
     K, dist = res["K"], res["dist"]
     print(f"  {len(res['removed'])} outlier views removed; final {len(res['used'])} views, RMS {res['rms']:.4f} px")
+    # Standard deviation (1 sigma) of each parameter, by name.
     sd = dict(zip(["fx", "fy", "cx", "cy", "k1", "k2", "p1", "p2", "k3"], res["std"][:9].tolist()))
     tilts = view_tilts_deg(res["rvecs"])
     print(f"  fx {K[0, 0]:.2f} +- {sd['fx']:.2f}  fy {K[1, 1]:.2f} +- {sd['fy']:.2f}  "
@@ -377,15 +407,18 @@ def process_take(take, cfg, pattern, root):
     print(f"  board tilt: min {tilts.min():.0f}, median {np.median(tilts):.0f}, max {tilts.max():.0f} deg")
     print(f"  k1 {dist[0]:.5f}  k2 {dist[1]:.5f}  p1 {dist[2]:.5f}  p2 {dist[3]:.5f}  k3 {dist[4]:.5f}")
 
+    # Step 5: the report figures.
     occupied = plot_coverage(used_pts, image_size, cfg["coverage_grid"], report_dir / "corner_coverage.png")
     plot_view_errors(res["view_rms"], used_labels, res["rms"], report_dir / "per_view_error.png")
     # Undistortion check on the view whose corners lie farthest from the image centre.
     centre = np.array(image_size) / 2
     far = int(np.argmax([np.linalg.norm(p - centre, axis=1).mean() for p in used_pts]))
     undistortion_check(frames_dir / f"{used_labels[far]}.png", K, dist, report_dir / "undistortion_check.png")
+    # Step 6: check that the square size does not change the intrinsics.
     max_dK, ratio = square_size_check([obj_pts[i] for i in res["used"]], used_pts, image_size, K, res["tvecs"], square)
     print(f"  square-size check: max |dK| {max_dK:.2e} px, distance ratio {ratio:.4f} (expected {square})")
 
+    # Everything worth keeping, as plain numbers and lists, for calibration_results.json.
     result = {
         "video": take["video"], "image_size": list(image_size), "square_mm": square,
         "square_measured": bool(take.get("square_measured")),
@@ -416,14 +449,17 @@ def process_joint(per_take, image_size, cfg, pattern, root):
     """
     report_dir = root / cfg["report_dir"] / "joint"
     report_dir.mkdir(parents=True, exist_ok=True)
+    # Collect the image points of all takes in one list.
     img_pts, labels = [], []
     for name, (result, pts) in per_take.items():
         img_pts += pts
         labels += [f"{name}/{lbl}" for lbl in result["used"]]  # label = take/frame, to find the file again
+    # Unit squares (size 1.0) for every view, whichever board it shows.
     obj_pts = [board_points(pattern[0], pattern[1], 1.0)] * len(img_pts)
     n_per_take = {name: len(pts) for name, (_, pts) in per_take.items()}
     print(f"[joint] {len(img_pts)} views pooled from {n_per_take}")
 
+    # The same calibration as for a single take, now on the pooled views.
     res = calibrate_with_outlier_removal(obj_pts, img_pts, image_size, cfg["outlier_factor"])
     used_pts = [img_pts[i] for i in res["used"]]
     used_labels = [labels[i] for i in res["used"]]
@@ -467,6 +503,7 @@ def main():
     pattern = tuple(config["checkerboard"]["inner_corners"])
     root = args.config.resolve().parent  # paths in the config are relative to the repository root
 
+    # Calibrate every take on its own, then all takes together ("joint").
     per_take = {take["name"]: process_take(take, cfg, pattern, root) for take in cfg["takes"]}
     results = {name: result for name, (result, _) in per_take.items()}
     if len(per_take) > 1:
@@ -475,6 +512,7 @@ def main():
         results["joint"] = process_joint(per_take, sizes.pop(), cfg, pattern, root)
     (root / cfg["results_json"]).write_text(json.dumps(results, indent=2))
 
+    # The take named as primary in config.yaml supplies the numbers for ORB-SLAM3.
     primary = results[cfg["primary"]]
     write_orbslam3_yaml(root / cfg["camera_yaml"], cfg["primary"], primary, tuple(primary["image_size"]), slam_cfg)
     print(f"wrote {cfg['results_json']} and {cfg['camera_yaml']} (from take {cfg['primary']})")

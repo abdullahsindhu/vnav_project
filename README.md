@@ -33,6 +33,17 @@ in `config.yaml`.
 | Figures and metrics | `.venv/bin/python scripts/06_results.py --take <take>` (downloads map tiles; `report.map.enabled: false` to skip) | `results/report/<take>/`, `results/metrics.json` |
 | Drift video | `.venv/bin/python scripts/07_drift_video.py --take <take>` | `results/report/<take>/drift_video.mp4` |
 
+### Demonstration window (Windows with WSL)
+
+Double-click `demo_gui.bat` in the repository root (it runs
+`python scripts\08_demo_gui.py` with the Windows Python; no packages needed).
+One window opens with a button for each figure, table and code excerpt, a
+take selector, and buttons that start and stop the ORB-SLAM3 viewer run and
+recompute the alignment in WSL. It only displays what the steps above wrote
+to `results/` and `calib/`. The WSL distro name and the path of the clone
+inside WSL are the two constants `WSL` and `WSL_REPO` at the top of
+`scripts/08_demo_gui.py`.
+
 ## Results
 
 Status (2026-12-27). Two landscape takes were recorded on 2026-12-27 with

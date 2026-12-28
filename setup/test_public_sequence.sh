@@ -4,8 +4,10 @@
 # Needs a display, because mono_tum always opens the viewer window.
 #
 #   bash setup/test_public_sequence.sh
+# Stop at the first error (-e), at an unset variable (-u), and when any part of a pipe fails (pipefail).
 set -euo pipefail
 
+# The repository root, wherever the script is started from.
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 ORB=$REPO/third_party/ORB_SLAM3
 DATA=$REPO/data/public/tum

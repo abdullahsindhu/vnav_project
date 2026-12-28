@@ -22,8 +22,10 @@
 # SaveKeyFrameTrajectoryEuRoC (src/System.cc). Only the map with the most
 # keyframes is saved when the Atlas holds several maps.
 # A one-line summary per run is appended to results/orbslam3/<take>/summary.txt.
+# Stop at the first error (-e), at an unset variable (-u), and when any part of a pipe fails (pipefail).
 set -euo pipefail
 
+# The repository root, wherever the script is started from.
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 cd "$REPO"
 TAKE=${1:?usage: bash scripts/run_orbslam3.sh <take> [runs]}
@@ -42,11 +44,14 @@ mkdir -p "$RESULTS"
 N_FRAMES=$(wc -l < "$SEQ/times.txt")
 echo "take $TAKE: $N_FRAMES frames, settings $CAM_YAML, $RUNS run(s)"
 
+# One run after the other, each in its own folder.
 for k in $(seq 1 "$RUNS"); do
   OUT=$RESULTS/run$k
   rm -rf "$OUT"; mkdir -p "$OUT"; cd "$OUT"     # mono_euroc writes its files into the current folder
   echo "--- run $k ($(date +%H:%M:%S))"
   start=$(date +%s); status=0
+  # Arguments: vocabulary, camera settings, sequence folder, times file. All it prints goes to
+  # console.log. "|| status=$?" keeps the exit code without stopping the script.
   "$ORB/Examples/Monocular/mono_euroc" "$VOC" "$CAM_YAML" "$SEQ" "$SEQ/times.txt" > console.log 2>&1 || status=$?
   wall=$(( $(date +%s) - start ))
 
@@ -73,6 +78,7 @@ for k in $(seq 1 "$RUNS"); do
   lines=$(wc -l < CameraTrajectory.txt)
   poses=$(cut -d' ' -f1 CameraTrajectory.txt | sort -u | wc -l)
   kfs=$(wc -l < KeyFrameTrajectory.txt)
+  # awk is used here only to format the numbers into one summary line.
   line=$(awk -v run="$k" -v n="$N_FRAMES" -v p="$poses" -v c="$((lines - poses))" -v kf="$kfs" -v m="$maps" \
              -v i="$inits" -v f="$fails" -v w="$wall" -v first_img="$(head -1 "$SEQ/times.txt")" \
              -v last_img="$(tail -1 "$SEQ/times.txt")" \

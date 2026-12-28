@@ -1142,3 +1142,54 @@ explained on take 3a (new text), VIVA_PREP.md, a walkthrough of the main
 functions of each script (new text, excerpts copied from the scripts), and
 METHOD.md with its equations. It is a snapshot of today: later changes to
 the documents or scripts do not appear in it. No result changed.
+
+## 2026-12-28: demonstration window, comments in all scripts
+
+### Demonstration window
+
+`demo_gui.bat` (repository root) starts `scripts/08_demo_gui.py`, which
+serves one page, `scripts/demo_gui.html`, to a browser window on this
+computer only (127.0.0.1, random port). Purpose: answer the examiner's
+questions with a click instead of a typed command.
+
+- 27 views in four groups. Results: both trajectories, map, error, raw
+  trajectory, drift, drift video, all runs, numbers. Data: pose file,
+  frame-GPS pairs, timeline, GPS track, the transform, tracking per run, the
+  checks against evo and the hand calculation. Calibration: intrinsics,
+  coverage, per-view error, undistortion, the ORB-SLAM3 YAML. Code: the main
+  functions, cut out of the scripts by name with their real line numbers.
+- "Run ORB-SLAM3" starts `scripts/run_orbslam3_viewer.sh <take>` in WSL
+  (viewer on, output in `data/processed/viewer_demo/`, never in
+  `results/orbslam3/`). "Recompute alignment" runs step 05. "Stop" ends the
+  job that the window started and nothing else (the job runs in its own
+  process group).
+- Decisions: Python standard library only, so that it runs with the Windows
+  Python without a virtual environment. For that reason it does not read
+  `config.yaml` (no PyYAML): the WSL distro, the path of the clone in WSL and
+  the take names are constants at the top of the script. It shows files and
+  computes nothing, so it cannot change a result.
+- Problem and fix: the first version waited for a separate browser process
+  to exit and did not notice the window closing. Now the page reports when
+  it closes, and the program ends 3 s later (or after 180 s without any
+  request).
+- Checks: every view for every take answers (test02 has no report; its
+  result views say so in plain words); a file outside `results/` and
+  `calib/` is refused (404); a request with a wrong host name or without the
+  page's token is refused (403); video seeking works (206). "Recompute
+  alignment" on test03a: 9 s, scale 15.7157 / 15.6516 / 15.7972, RMSE 0.909 /
+  0.961 / 0.855 m, equal to evo. "Run ORB-SLAM3": viewer started, map
+  created with 457 points, Stop ended it and no `mono_tum` process was left.
+- Known: "Recompute alignment" rewrites `results/alignment/<take>/` in the
+  WSL clone. The numbers are the same, but git then lists the CSV files as
+  modified (line endings only; `git checkout -- results/alignment` undoes
+  it). Playback of the drift video inside the window was not watched; the
+  file is served correctly.
+
+### Comments
+
+172 explaining comments added to the scripts in `scripts/` and `setup/`
+(Python and bash), each above the line it explains. No code line changed:
+for every Python file the parsed program (`ast.dump`) is identical before
+and after, and for the bash files the non-comment lines are identical and
+`bash -n` passes. `docs/STUDY_GUIDE.pdf` rebuilt, because its code excerpts
+carry the scripts' line numbers; it also names the demonstration window now.

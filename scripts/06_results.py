@@ -60,6 +60,7 @@ def load_run(run_dir):
     if not np.array_equal(slam[:, 0], gps[:, 0]):
         raise ValueError(f"{run_dir}: SLAM and GPS rows are not paired")
     t, x, y = slam[:, 0], slam[:, 1:4], gps[:, 1:4]
+    # The transform that step 05 estimated; applying it again gives the aligned positions.
     scale, rot, trans = info["scale_m_per_slam_unit"], np.array(info["R"]), np.array(info["t_m"])
     return {"name": run_dir.name, "info": info, "t": t, "x": x, "y": y, "rot": rot,
             "aligned": scale * x @ rot.T + trans}          # s R x_i + t, as in step 05
@@ -67,14 +68,17 @@ def load_run(run_dir):
 
 def path_length(p):
     """Length of a polyline in the East-North plane [m]."""
+    # The step from each point to the next (East and North only), its length, and the sum of all steps.
     return float(np.linalg.norm(np.diff(p[:, :2], axis=0), axis=1).sum())
 
 
 def walking_direction(t, y, baseline_s, min_speed):
     """Unit walking direction (East, North) from the GPS track, by a central difference over
     +-baseline_s. NaN where slower than min_speed: someone standing still has no direction."""
+    # Index of the frame about baseline_s before (i_a) and after (i_b) each frame, kept inside the array.
     i_a = np.searchsorted(t, t - baseline_s).clip(0, len(t) - 1)
     i_b = np.searchsorted(t, t + baseline_s).clip(0, len(t) - 1)
+    # Velocity = displacement over time. Its length is the speed; divided by the speed it is the direction.
     vel = (y[i_b, :2] - y[i_a, :2]) / (t[i_b] - t[i_a])[:, None]
     speed = np.linalg.norm(vel, axis=1)
     u = vel / np.maximum(speed, 1e-9)[:, None]
@@ -87,6 +91,7 @@ def split_error(run, cfg):
     along-track (+ = SLAM ahead of GPS), cross-track (+ = SLAM right of GPS) and vertical."""
     u = walking_direction(run["t"], run["y"], cfg["velocity_baseline_s"], cfg["min_speed_mps"])
     e = run["aligned"] - run["y"]
+    # Dot product with the walking direction, then with the direction to the right of it.
     along = e[:, 0] * u[:, 0] + e[:, 1] * u[:, 1]
     cross = e[:, 0] * u[:, 1] - e[:, 1] * u[:, 0]          # right-hand normal of (uE, uN) is (uN, -uE)
     return along, cross, e[:, 2]
@@ -96,8 +101,11 @@ def align_on_first_part(run, fraction):
     """Align on the frames of the first `fraction` of the tracked time span only, then apply
     that transform to the whole walk. Returns the aligned positions, the 3D error and a summary."""
     t, x, y = run["t"], run["x"], run["y"]
+    # True for the frames in the first part of the tracked time.
     inside = t <= t[0] + fraction * (t[-1] - t[0])
+    # The transform is estimated from those frames only ...
     scale, rot, trans = align.umeyama(x[inside], y[inside])
+    # ... but applied to every frame of the walk.
     aligned = scale * x @ rot.T + trans
     err = np.linalg.norm(aligned - y, axis=1)
     err_h = np.linalg.norm(aligned[:, :2] - y[:, :2], axis=1)
@@ -123,6 +131,7 @@ def local_scale(run, window_s):
     A window covering less than half its length (the last one) is skipped."""
     t, x, y = run["t"], run["x"], run["y"]
     out = []
+    # A window starts every window_s seconds; m marks the frames inside the current window.
     for t0 in np.arange(t[0], t[-1], window_s):
         m = (t >= t0) & (t < t0 + window_s)
         if m.sum() > 2 and t[m][-1] - t[m][0] >= window_s / 2:
@@ -133,6 +142,7 @@ def local_scale(run, window_s):
 
 def analyse_run(run, n_frames, n_tracked, cfg):
     """All numbers of one run; stores the drift alignments on `run` for the figures."""
+    # Error of every frame after the whole-walk alignment: in 3D, and in the East-North plane only.
     err_3d = np.linalg.norm(run["aligned"] - run["y"], axis=1)
     err_h = np.linalg.norm(run["aligned"][:, :2] - run["y"][:, :2], axis=1)
     along, cross, vertical = split_error(run, cfg)
@@ -155,6 +165,7 @@ def write_drift_track(path, run):
     names = ["gps_e_m", "gps_n_m", "whole_e_m", "whole_n_m", "whole_u_m", "whole_err_m"]
     columns = [run["y"][:, 0], run["y"][:, 1], *run["aligned"].T,
                np.linalg.norm(run["aligned"] - run["y"], axis=1)]
+    # Four more columns for each first-part alignment (first50, first30).
     for d in run["drift"]:
         tag = f"first{100 * d['summary']['fraction']:.0f}"
         names += [f"{tag}_e_m", f"{tag}_n_m", f"{tag}_u_m", f"{tag}_err_m"]
@@ -180,14 +191,17 @@ def fetch_basemap(out_dir, origin, y, cfg):
     import pymap3d
     import rasterio.warp
     import xyzservices.providers as xyz
+    # The area to show: the GPS track plus a margin in metres, then its four corners in degrees.
     lat0, lon0, h0 = origin
     m = cfg["margin_m"]
     e_lim = [y[:, 0].min() - m, y[:, 0].max() + m]
     n_lim = [y[:, 1].min() - m, y[:, 1].max() + m]
     lat, lon, _ = pymap3d.enu2geodetic(np.repeat(e_lim, 2), np.tile(n_lim, 2), 0.0, lat0, lon0, h0)
+    # Download the tiles that cover the area. They arrive in the Web Mercator projection.
     provider = xyz.query_name(cfg["provider"])
     img, ext = ctx.bounds2img(lon.min(), lat.min(), lon.max(), lat.max(), zoom=cfg["zoom"], source=provider,
                               ll=True, headers={"user-agent": cfg["user_agent"]})   # extent in Web Mercator
+    # Resample the picture into our local plane, where one unit is one metre to the East or North.
     img, ext = ctx.warp_tiles(img, ext, t_crs=local_plane(lat0, lon0))
     # Check the claim "local plane = ENU" on the GPS point farthest from the origin.
     i = int(np.argmax(np.linalg.norm(y[:, :2], axis=1)))
@@ -212,6 +226,7 @@ def gps_fix_mask(frame_gps_csv, t):
 
 
 def save(fig, stem):
+    # Every figure is saved twice: PNG for the screen, PDF for print.
     fig.tight_layout()
     fig.savefig(stem.with_suffix(".png"), dpi=150)
     fig.savefig(stem.with_suffix(".pdf"))
@@ -219,11 +234,13 @@ def save(fig, stem):
 
 
 def mark_start_end(ax, p, colour):
+    # A circle at the first point, a square at the last.
     ax.plot(p[0, 0], p[0, 1], "o", color=colour, ms=9, mfc="none", mew=2, zorder=5)
     ax.plot(p[-1, 0], p[-1, 1], "s", color=colour, ms=9, mfc="none", mew=2, zorder=5)
 
 
 def start_end_legend(ax):
+    # Empty plots: they draw nothing, but they put the two symbols into the legend.
     ax.plot([], [], "o", color="0.3", mfc="none", mew=2, label="start")
     ax.plot([], [], "s", color="0.3", mfc="none", mew=2, label="end")
 
@@ -234,6 +251,7 @@ def fig_overlay(stem, take, run, fix_mask):
     fig, ax = plt.subplots(figsize=(7.5, 7.5))
     for i in np.flatnonzero(fix_mask):                     # grey segment: GPS fix to SLAM, same frame
         ax.plot([y[i, 0], a[i, 0]], [y[i, 1], a[i, 1]], color="0.55", lw=0.8, zorder=1)
+    # GPS as a thick grey line with its fixes as dots, ORB-SLAM3 as a thin blue line on top.
     ax.plot(y[:, 0], y[:, 1], color="k", lw=2.5, alpha=0.45, label="GPS, interpolated to every frame")
     ax.plot(y[fix_mask, 0], y[fix_mask, 1], "k.", ms=6, label="GPS fixes (grey: error at the fix)")
     ax.plot(a[:, 0], a[:, 1], color="tab:blue", lw=1.3, label="ORB-SLAM3, aligned")
@@ -254,6 +272,7 @@ def fig_overlay(stem, take, run, fix_mask):
 def fig_error(stem, take, runs, rep, cfg):
     """Figure 2: position error against time, every run, and its three parts for the shown run."""
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(10, 7.5), sharex=True)
+    # Top panel: the error of every run. The run shown in the other figures is drawn thick and black.
     for run in runs:
         err = np.linalg.norm(run["aligned"] - run["y"], axis=1)
         if run is rep:
@@ -267,6 +286,7 @@ def fig_error(stem, take, runs, rep, cfg):
     ax1.legend(fontsize=8)
     ax1.set_title(f"{take}: distance between aligned ORB-SLAM3 and GPS, same frame (alignment on the whole walk)",
                   fontsize=10)
+    # Bottom panel: the error of the shown run, split into its three perpendicular parts.
     along, cross, vertical = split_error(rep, cfg)
     ax2.plot(rep["t"], along, lw=1, label="along-track (+ = SLAM ahead of GPS)")
     ax2.plot(rep["t"], cross, lw=1, label="cross-track (+ = SLAM to the right of GPS)")
@@ -283,9 +303,11 @@ def fig_error(stem, take, runs, rep, cfg):
 def fig_raw(stem, take, run_name, t_slam, p_slam, y):
     """Figure 3: the trajectory as ORB-SLAM3 saved it (own axes, own unit) next to GPS in metres."""
     order = np.argsort(np.ptp(p_slam, axis=0))[::-1]      # SLAM axes, largest spread first
+    # a, b: the two SLAM axes along which the walk extends most. c: the remaining axis.
     a, b, c = order
     names = "xyz"
     fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(16, 5.5), gridspec_kw={"width_ratios": [1, 1.1, 1]})
+    # (a) the trajectory as saved, in its two main axes.
     ax1.plot(p_slam[:, a], p_slam[:, b], color="tab:blue", lw=1.3)
     mark_start_end(ax1, p_slam[:, [a, b]], "tab:blue")
     start_end_legend(ax1)
@@ -303,6 +325,7 @@ def fig_raw(stem, take, run_name, t_slam, p_slam, y):
     ax2.set_ylabel(f"SLAM {names[c]} [SLAM units]")
     ax2.grid(True, alpha=0.4)
     ax2.set_title(f"(b) the third axis, {names[c]}, against time,\nat the same scale as (a)", fontsize=10)
+    # (c) GPS in metres, to compare shape, orientation and size.
     ax3.plot(y[:, 0], y[:, 1], color="k", lw=2, alpha=0.6)
     mark_start_end(ax3, y, "k")
     ax3.set_xlabel("East [m]")
@@ -319,10 +342,12 @@ def fig_drift(stem, take, run):
     """Figure 4: alignment on the first part of the walk only, against alignment on the whole walk."""
     t, y, m = run["t"], run["y"], run["metrics"]
     fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(17, 5.8), gridspec_kw={"width_ratios": [1, 1.25, 1.1]})
+    # Panel (a) is the top view, panel (b) the error against time. First the whole-walk alignment, in blue.
     ax1.plot(y[:, 0], y[:, 1], color="k", lw=2.5, alpha=0.45, label="GPS")
     ax1.plot(run["aligned"][:, 0], run["aligned"][:, 1], color="tab:blue", lw=1.2, label="aligned on the whole walk")
     err_whole = np.linalg.norm(run["aligned"] - y, axis=1)
     ax2.plot(t, err_whole, color="tab:blue", lw=1.2, label=f"whole walk: RMSE {rms(err_whole):.2f} m")
+    # Then, in one colour per first-part alignment: its track, a cross where its frames end, and its error.
     for k, (d, colour) in enumerate(zip(run["drift"], COLOURS)):
         s, a = d["summary"], d["aligned"]
         tag = f"first {100 * s['fraction']:.0f} % (to {s['t_end_s']:.1f} s){', headline' if k == 0 else ''}"
@@ -348,6 +373,7 @@ def fig_drift(stem, take, run):
     ax2.grid(True, alpha=0.4)
     ax2.legend(fontsize=7.5, loc="upper left")
     ax2.set_title("(b) 3D position error; dashed = end of the frames used", fontsize=10)
+    # Panel (c): the scale of each 10 s window as a short green bar, and the scale of each alignment as a horizontal line.
     for w in run["local_scale"]:
         ax3.plot([w["t_start_s"], w["t_end_s"]], [w["scale_m_per_slam_unit"]] * 2, color="tab:green", lw=2.5)
     ax3.plot([], [], color="tab:green", lw=2.5, label="fitted on each window alone")
@@ -369,6 +395,8 @@ def fig_map(stem, take, run, img, info, fix_mask):
     """Figure 5: figure 1 drawn on the map background, in the same East-North metres."""
     y, a = run["y"], run["aligned"]
     fig, ax = plt.subplots(figsize=(8, 8))
+    # extent tells Matplotlib which East and North values the edges of the picture have, so that
+    # the tracks land on the right streets.
     ax.imshow(img, extent=info["extent_m"], zorder=0)
     ax.plot(y[:, 0], y[:, 1], color="k", lw=3, alpha=0.6, label="GPS")
     ax.plot(y[fix_mask, 0], y[fix_mask, 1], "k.", ms=6, label="GPS fixes")
@@ -390,6 +418,7 @@ def fig_map(stem, take, run, img, info, fix_mask):
 
 
 def markdown_table(take, runs, rep):
+    # One table row per run, in the Markdown format of README.md.
     lines = []
     for run in runs:
         m = run["metrics"]
@@ -409,6 +438,7 @@ def process_take(take, config):
     out_dir.mkdir(parents=True, exist_ok=True)
     n_frames = len((seq_dir / "times.txt").read_text().split())
 
+    # Load every aligned run of this take and compute its numbers.
     runs = [load_run(d) for d in sorted(align_root.glob("run*")) if (d / "alignment.json").exists()]
     if not runs:
         raise SystemExit(f"{name}: no aligned runs in {align_root}, run step 05 first")
@@ -437,6 +467,7 @@ def process_take(take, config):
         print("       local scale " + run["name"] + ": " + ", ".join(
             f"{w['t_start_s']:.0f}-{w['t_end_s']:.0f} s {w['scale_m_per_slam_unit']:.2f}" for w in run["local_scale"]))
 
+    # The figures, all from the representative run.
     fix_mask = gps_fix_mask(seq_dir / "frame_gps.csv", rep["t"])
     t_slam, p_slam = align.load_slam(slam_root / rep["name"] / "CameraTrajectory.txt")[:2]
     fig_overlay(out_dir / "fig1_overlay", name, rep, fix_mask)
@@ -455,6 +486,7 @@ def process_take(take, config):
                   f"{info['plane_vs_enu_check']['enu_m']}: {1000 * info['plane_vs_enu_check']['difference_m']:.4f} mm")
             fig_map(out_dir / "fig5_map", name, rep, img, info, fix_mask)
 
+    # Smallest and largest value over the runs: the spread that comes from ORB-SLAM3 not being deterministic.
     scales = [r["metrics"]["scale_m_per_slam_unit"] for r in runs]
     rmses = [r["metrics"]["ate_3d_m"]["rmse"] for r in runs]
     tracked = [r["metrics"]["pct_tracked"] for r in runs]
@@ -473,6 +505,7 @@ def main():
     parser.add_argument("--take", help="process only this take (default: all)")
     args = parser.parse_args()
     config = yaml.safe_load(open(args.config))
+    # All takes of config.yaml, or only the one named with --take.
     takes = [t for t in config["trajectory"]["takes"] if args.take in (None, t["name"])]
     if not takes:
         raise SystemExit(f"no take named {args.take} in config.yaml")

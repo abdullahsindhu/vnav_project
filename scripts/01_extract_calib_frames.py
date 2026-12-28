@@ -27,15 +27,18 @@ import cv2
 import numpy as np
 import yaml
 
+# The repository root: this file is in scripts/, so go two levels up.
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def probe_video(video):
     """Return size, frame rates, frame count, duration and rotation flag of the first video stream."""
+    # Ask ffprobe for the properties of the first video stream (v:0), answered as JSON.
     cmd = ["ffprobe", "-v", "error", "-select_streams", "v:0",
            "-show_entries", "stream=width,height,r_frame_rate,avg_frame_rate,nb_frames,duration"
                             ":stream_tags=rotate:stream_side_data=rotation",
            "-of", "json", str(video)]
+    # Run it. check=True stops the script if ffprobe fails; ["streams"][0] is that one stream.
     stream = json.loads(subprocess.run(cmd, check=True, capture_output=True, text=True).stdout)["streams"][0]
     # The rotation flag is stored either as a stream tag (older files) or in the
     # "Display Matrix" side data (newer ffmpeg). 0 means the stored frames are upright.
@@ -54,6 +57,7 @@ def extract_every_nth(video, out_dir, n, start_s=None, end_s=None):
     out_dir/frame_<index>.png and return the paths. The index counts frames from
     the start of the window (from the start of the video when start_s is None)."""
     out_dir.mkdir(parents=True, exist_ok=True)
+    # Build the ffmpeg command piece by piece.
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error"]
     # -ss and -t BEFORE -i cut the input: ffmpeg decodes from the cut (frame
     # accurate) and the filter below sees the window as if it were the whole video.
@@ -77,7 +81,10 @@ def extract_every_nth(video, out_dir, n, start_s=None, end_s=None):
 
 def sharpness(path):
     """Variance of the Laplacian: large for sharp edges, small for a blurred image."""
+    # Sharpness does not depend on colour: read the frame as a grey image.
     gray = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    # The Laplacian is the second derivative of the brightness: large at sharp edges, small in
+    # blurred areas. Its variance over the image is one number that says how sharp the frame is.
     return float(cv2.Laplacian(gray, cv2.CV_64F).var())
 
 
@@ -87,6 +94,7 @@ def process_take(take, cfg, root):
     if frames_dir.exists():
         shutil.rmtree(frames_dir)  # start from scratch, so a re-run gives the same result
 
+    # The video's properties, and the time window of this take from config.yaml.
     info = probe_video(video)
     start_s, end_s = take.get("start_s"), take.get("end_s")  # None = from the start / to the end
     if start_s is not None and end_s is not None and end_s <= start_s:
@@ -97,12 +105,14 @@ def process_take(take, cfg, root):
           f"{info['nb_frames']} frames, {info['duration_s']:.2f} s, rotation flag {info['rotation_deg']} deg, "
           f"window {'start' if start_s is None else start_s} to {'end' if end_s is None else end_s} s")
 
+    # Extract every Nth frame, then measure the sharpness of each one.
     frames = extract_every_nth(video, frames_dir, cfg["sample_every_n"], start_s, end_s)
     lapvar = np.array([sharpness(f) for f in frames])
     # A frame counts as blurry when it is much less sharp than the typical frame
     # of the same video. A relative threshold adapts to the scene and the lighting.
     threshold = cfg["blur_keep_fraction_of_median"] * np.median(lapvar)
 
+    # Sort the frames: sharp ones stay, blurry ones move to rejected/ (kept, so that we can look at them).
     rejected_dir = frames_dir / "rejected"
     rejected_dir.mkdir()
     rows = []
@@ -112,6 +122,7 @@ def process_take(take, cfg, root):
             f.rename(rejected_dir / f.name)
         rows.append([int(f.stem.split("_")[1]), f"{v:.1f}", int(keep)])
 
+    # Record the decision for every frame, and the video properties, next to the frames.
     with open(frames_dir / "frames.csv", "w", newline="") as fh:
         writer = csv.writer(fh)
         writer.writerow(["frame_index", "laplacian_var", "kept"])  # frame_index counts from the window start
@@ -128,6 +139,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", type=Path, default=REPO_ROOT / "config.yaml")
     args = parser.parse_args()
+    # Only the calibration section of config.yaml is needed here.
     cfg = yaml.safe_load(args.config.read_text())["calibration"]
     root = args.config.resolve().parent  # paths in the config are relative to the repository root
     for take in cfg["takes"]:

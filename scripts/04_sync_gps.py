@@ -47,6 +47,7 @@ import numpy as np
 import pymap3d as pm
 import yaml
 
+# The repository root: this file is in scripts/, so go two levels up.
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # One SRT block: index, "HH:MM:SS,mmm --> HH:MM:SS,mmm", "YYYY-MM-DD HH:MM:SS",
@@ -60,7 +61,9 @@ SRT_BLOCK = re.compile(
 def parse_srt(path):
     """Return a list of entries: video time of the entry start (s), phone clock (naive local datetime), lat, lon, alt."""
     entries = []
+    # utf-8-sig drops an invisible marker that some programs put at the file start; Windows line ends become \n.
     for m in SRT_BLOCK.finditer(Path(path).read_text(encoding="utf-8-sig").replace("\r\n", "\n")):
+        # Groups 1 to 4 are the entry's start time, group 5 the phone clock, groups 6 to 8 the position.
         h, mi, s, ms = (int(x) for x in m.group(1, 2, 3, 4))
         entries.append({"from_s": 3600 * h + 60 * mi + s + ms / 1000,
                         "clock": datetime.strptime(m.group(5), "%Y-%m-%d %H:%M:%S"),
@@ -72,8 +75,11 @@ def parse_srt(path):
 
 def video_start_from_srt(entries, utc_offset_h):
     """Video start in UTC from the SRT: median over entries of (clock - entry start), and the spread (s)."""
+    # The phone clock is local time. With the time zone attached, .timestamp() gives seconds in UTC.
     tz = timezone(timedelta(hours=utc_offset_h))
+    # For each entry: clock time minus video time = the clock time at video time 0.
     starts = [e["clock"].replace(tzinfo=tz).timestamp() - e["from_s"] for e in entries[1:]]
+    # np.ptp = largest minus smallest: how far the entries disagree.
     return datetime.fromtimestamp(float(np.median(starts)), timezone.utc), float(np.ptp(starts))
 
 
@@ -82,6 +88,7 @@ def video_start_from_mp4(video):
     cmd = ["ffprobe", "-v", "error", "-show_entries", "format=duration:format_tags=creation_time",
            "-of", "json", str(video)]
     fmt = json.loads(subprocess.run(cmd, check=True, capture_output=True, text=True).stdout)["format"]
+    # The stored time ends in "Z" (= UTC); fromisoformat wants "+00:00" instead.
     stop = datetime.fromisoformat(fmt["tags"]["creation_time"].replace("Z", "+00:00"))
     return stop - timedelta(seconds=float(fmt["duration"]))
 
@@ -89,6 +96,7 @@ def video_start_from_mp4(video):
 def parse_gpx(path):
     """Return fix times (UTC datetimes) and arrays lat, lon, ele of all track points, in file order."""
     times, lat, lon, ele = [], [], [], []
+    # A GPX file is XML. Every <trkpt lat=.. lon=..> is one fix, with <time> and <ele> (height) inside it.
     for p in ET.parse(path).getroot().findall(".//{*}trkpt"):  # {*}: any namespace (GPX 1.0 or 1.1)
         times.append(datetime.fromisoformat(p.find("{*}time").text.replace("Z", "+00:00")))
         lat.append(float(p.get("lat")))
@@ -100,6 +108,7 @@ def parse_gpx(path):
 
 def count_repeats(lat, lon):
     """Number of points whose position equals the previous point's: a stale (not updated) fix."""
+    # np.diff = each value minus the one before. Zero in latitude and in longitude = the same position again.
     return int(np.sum((np.diff(lat) == 0) & (np.diff(lon) == 0)))
 
 
@@ -119,13 +128,16 @@ def enu_by_hand(lat, lon, h, lat0, lon0, h0):
     rot = np.array([[-np.sin(lam0), np.cos(lam0), 0],                     # East
                     [-np.sin(phi0) * np.cos(lam0), -np.sin(phi0) * np.sin(lam0), np.cos(phi0)],   # North
                     [np.cos(phi0) * np.cos(lam0), np.cos(phi0) * np.sin(lam0), np.sin(phi0)]])    # Up
+    # The vector from the origin to the point, in ECEF, turned into the local East, North, Up axes.
     return rot @ (ecef(lat, lon, h) - ecef(lat0, lon0, h0))
 
 
 def interpolate_at(t_query, t_fix, values, max_gap_s):
     """Linear interpolation of values (n_fix x k) at t_query; NaN outside the fixes or across a gap > max_gap_s."""
+    # Start with "no position" (NaN) for every query time.
     out = np.full((len(t_query), values.shape[1]), np.nan)
     i = np.searchsorted(t_fix, t_query, side="right") - 1    # fix at or before each query time
+    # Usable only if there is a fix before AND a fix after the query time.
     ok = (i >= 0) & (i < len(t_fix) - 1)
     i_ok, t_ok = i[ok], t_query[ok]
     t0, t1 = t_fix[i_ok], t_fix[i_ok + 1]
@@ -139,6 +151,7 @@ def interpolate_at(t_query, t_fix, values, max_gap_s):
 def load_frames(frames_csv):
     with open(frames_csv) as fh:
         rows = list(csv.DictReader(fh))
+    # The rows as read, and the frame times converted from nanoseconds to seconds.
     return rows, np.array([int(r["t_ns"]) for r in rows]) / 1e9
 
 
@@ -158,6 +171,7 @@ def plot_timeline(path, take, t_frames, flags, t_fix, t_srt):
     measured = flags == "measured"
     ax.eventplot(t_frames[measured], lineoffsets=2, linelengths=0.6, colors="tab:green",
                  label=f"measured frames ({measured.sum()})")
+    # Rows 1 and 0: the fixes of the GPS logger and the entries of the subtitle file.
     ax.eventplot(t_fix, lineoffsets=1, linelengths=0.6, colors="k", label=f"GPX fixes ({len(t_fix)})")
     ax.eventplot(t_srt, lineoffsets=0, linelengths=0.6, colors="tab:orange", label=f"SRT entries ({len(t_srt)})")
     ax.axvspan(t_frames[0], t_frames[-1], color="0.9", zorder=0)
@@ -212,9 +226,11 @@ def process_take(take, traj):
     # 3. GPX fixes around the video, on the video time axis.
     rows, t_frames = load_frames(seq_dir / "frames.csv")
     gpx_t, lat, lon, ele = parse_gpx(REPO_ROOT / take["gpx"])
+    # The key line of the synchronisation: fix time (UTC) minus video start (UTC) = time on the video's clock.
     t_gpx = np.array([(t - start_utc).total_seconds() for t in gpx_t])
     keep = (t_gpx >= t_frames[0] - traj["gps_margin_s"]) & (t_gpx <= t_frames[-1] + traj["gps_margin_s"])
     t_fix, lat, lon, ele = t_gpx[keep], lat[keep], lon[keep], ele[keep]
+    # Put the fixes in time order; the interpolation needs that.
     order = np.argsort(t_fix)
     t_fix, lat, lon, ele = t_fix[order], lat[order], lon[order], ele[order]
     if len(t_fix) < 2 or np.any(np.diff(t_fix) <= 0):
@@ -227,6 +243,7 @@ def process_take(take, traj):
     print(f"SRT entries: {len(srt)}, with position {len(srt_lat)}, repeated positions {count_repeats(srt_lat, srt_lon)}")
 
     # 4. Local metric frame and interpolation at the frame times.
+    # The first fix used becomes the origin (0, 0, 0) of the local East-North-Up frame.
     origin = (lat[0], lon[0], ele[0])
     enu_fix = np.column_stack(pm.geodetic2enu(lat, lon, ele, *origin))
     # Check pymap3d against the hand calculation through ECEF on the fix farthest from the origin.
@@ -241,6 +258,7 @@ def process_take(take, traj):
     half_dt = np.median(np.diff(t_frames)) / 2
     nearest = np.abs(t_frames[:, None] - t_fix[None, :]).min(axis=1)
     flags = np.where(~has_gps, "none", np.where(nearest <= half_dt, "measured", "interpolated"))
+    # The interpolated metres converted back to latitude and longitude, for the CSV file.
     geo = np.full((len(t_frames), 3), np.nan)
     geo[has_gps] = np.column_stack(pm.enu2geodetic(*enu_frames[has_gps].T, *origin))
     counts = {f: int((flags == f).sum()) for f in ("measured", "interpolated", "none")}
@@ -252,6 +270,7 @@ def process_take(take, traj):
     alt_srt = np.array([e["alt"] if e["alt"] is not None else origin[2] for e in srt if e["lat"] is not None])
     enu_srt = np.column_stack(pm.geodetic2enu(srt_lat, srt_lon, alt_srt, *origin))
     gpx_at_srt = interpolate_at(t_srt, t_fix, enu_fix, traj["max_gap_s"])
+    # Horizontal distance between the two sources at the same instants.
     d = np.hypot(*(enu_srt[:, :2] - gpx_at_srt[:, :2]).T)
     d = d[~np.isnan(d)]
     print(f"SRT vs GPX horizontal distance: median {np.median(d):.2f} m, 90th percentile "
@@ -290,6 +309,7 @@ def main():
     parser.add_argument("--take", help="process only this take (default: all)")
     args = parser.parse_args()
     traj = yaml.safe_load(open(args.config))["trajectory"]
+    # All takes of config.yaml, or only the one named with --take.
     takes = [t for t in traj["takes"] if args.take in (None, t["name"])]
     if not takes:
         raise SystemExit(f"no take named {args.take} in config.yaml")

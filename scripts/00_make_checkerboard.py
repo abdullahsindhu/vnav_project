@@ -16,17 +16,21 @@ import matplotlib.pyplot as plt
 import yaml
 from matplotlib.patches import Rectangle
 
+# The repository root: this file is in scripts/, so go two levels up.
 REPO_ROOT = Path(__file__).resolve().parent.parent
+# Matplotlib measures figure sizes in inches; we work in millimetres.
 MM_PER_INCH = 25.4
 PAPER_MM = {"A4": (297.0, 210.0), "A3": (420.0, 297.0)}  # landscape (width, height)
 
 
 def draw_checkerboard(paper, square_mm, inner_cols, inner_rows):
     """Return a Matplotlib figure of one checkerboard page, drawn in millimetres."""
+    # Size of the sheet and of the board, all in millimetres.
     page_w, page_h = PAPER_MM[paper]
     n_cols, n_rows = inner_cols + 1, inner_rows + 1      # squares = inner corners + 1
     board_w, board_h = n_cols * square_mm, n_rows * square_mm
     x0, y0 = (page_w - board_w) / 2, (page_h - board_h) / 2  # centre the board
+    # A printer cannot print up to the paper edge: stop if the margin would be below 10 mm.
     if min(x0, y0) < 10:
         raise ValueError(f"{square_mm} mm squares leave less than 10 mm margin on {paper}")
 
@@ -38,6 +42,7 @@ def draw_checkerboard(paper, square_mm, inner_cols, inner_rows):
     ax.set_ylim(0, page_h)
     ax.axis("off")
 
+    # Draw only the black squares; the white ones are the paper itself.
     for row in range(n_rows):
         for col in range(n_cols):
             if (row + col) % 2 == 0:  # every other square is black
@@ -56,8 +61,10 @@ def draw_checkerboard(paper, square_mm, inner_cols, inner_rows):
 
 
 def main():
+    # The board size and the list of PDFs to make come from config.yaml.
     cfg = yaml.safe_load((REPO_ROOT / "config.yaml").read_text())["checkerboard"]
     inner_cols, inner_rows = cfg["inner_corners"]
+    # One PDF per paper size (A4 and A3).
     for target in cfg["targets"]:
         fig = draw_checkerboard(target["paper"], target["square_mm"], inner_cols, inner_rows)
         out = REPO_ROOT / target["file"]

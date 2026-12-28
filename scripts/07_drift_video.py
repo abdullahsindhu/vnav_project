@@ -27,6 +27,7 @@ from matplotlib.animation import FFMpegWriter
 import numpy as np
 import yaml
 
+# The repository root: this file is in scripts/, so go two levels up.
 REPO_ROOT = Path(__file__).resolve().parent.parent
 # Rotation flag of the MP4 (degrees, as ffprobe reports it) -> the cv2 rotation that shows the
 # frame upright. -90 was checked against ffmpeg's own auto-rotation: identical pixels (LOG.md).
@@ -42,14 +43,17 @@ def load_frame(path, rotation, box_px):
         raise FileNotFoundError(path)
     if UPRIGHT[rotation] is not None:
         img = cv2.rotate(img, UPRIGHT[rotation])
+    # Shrink by the same factor in both directions, so that the frame fits the box and keeps its shape.
     scale = min(box_px[0] / img.shape[1], box_px[1] / img.shape[0])
     img = cv2.resize(img, (round(img.shape[1] * scale), round(img.shape[0] * scale)), interpolation=cv2.INTER_AREA)
+    # OpenCV stores colours as blue-green-red, Matplotlib expects red-green-blue.
     return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
 
 
 def make_figure(size_px, dpi=100):
     """Figure with the video on the left, the map in the middle, numbers on the right, error at the bottom."""
     fig = plt.figure(figsize=(size_px[0] / dpi, size_px[1] / dpi), dpi=dpi)
+    # add_axes([left, bottom, width, height]), all as fractions of the figure.
     ax_img = fig.add_axes([0.005, 0.01, 0.37, 0.98])
     ax_map = fig.add_axes([0.40, 0.33, 0.36, 0.58])
     ax_err = fig.add_axes([0.43, 0.08, 0.55, 0.17])
@@ -58,6 +62,7 @@ def make_figure(size_px, dpi=100):
 
 
 def render(out_path, take, run_name, track, tag, t_end, frames_dir, rotation, basemap, cfg_video, fps):
+    # The columns of drift_track.csv that the video needs.
     t = track["t_s"]
     gps = np.column_stack([track["gps_e_m"], track["gps_n_m"]])
     slam = np.column_stack([track[f"{tag}_e_m"], track[f"{tag}_n_m"]])
@@ -66,6 +71,7 @@ def render(out_path, take, run_name, track, tag, t_end, frames_dir, rotation, ba
     fig, ax_img, ax_map, ax_err = make_figure(cfg_video["size_px"])
     box_px = (int(0.37 * cfg_video["size_px"][0]), int(0.98 * cfg_video["size_px"][1]))
 
+    # Draw everything once. The loop further down only moves the parts that change.
     first = load_frame(frames_dir / f"{track['t_ns'][0]}.png", rotation, box_px)
     img_artist = ax_img.imshow(first)
 
@@ -79,6 +85,7 @@ def render(out_path, take, run_name, track, tag, t_end, frames_dir, rotation, ba
     ax_map.plot(gps[:, 0], gps[:, 1], color="k", lw=2.5, alpha=0.35, label="GPS, whole walk")
     i_end = int(np.searchsorted(t, t_end, side="right")) - 1      # last frame used for the alignment
     ax_map.plot(*gps[i_end], "x", color="tab:red", ms=9, mew=2.5, zorder=6, label=f"end of the first {fraction} %")
+    # Empty lines and dots for now; they get their data frame by frame.
     trail, = ax_map.plot([], [], color="tab:blue", lw=1.6, label=f"ORB-SLAM3, aligned on the first {fraction} %")
     link, = ax_map.plot([], [], color="tab:red", lw=1.5, zorder=7)
     gps_dot, = ax_map.plot([], [], "o", color="k", ms=7, zorder=8)
@@ -89,6 +96,7 @@ def render(out_path, take, run_name, track, tag, t_end, frames_dir, rotation, ba
     ax_map.tick_params(labelsize=7)
     ax_map.legend(fontsize=7, loc="upper left")
 
+    # Error plot: green band = the frames used for the alignment, grey curve = whole-walk alignment.
     ax_err.axvspan(t[0], t_end, color="tab:green", alpha=0.12, label="frames used for the alignment")
     ax_err.plot(t, track["whole_err_m"], color="0.6", lw=1, label="aligned on the whole walk (for comparison)")
     err_line, = ax_err.plot([], [], color="tab:blue", lw=1.5, label=f"aligned on the first {fraction} %")
@@ -104,9 +112,11 @@ def render(out_path, take, run_name, track, tag, t_end, frames_dir, rotation, ba
     fig.text(0.40, 0.955, f"{take}, ORB-SLAM3 {run_name}: drift of a single camera", fontsize=12, weight="bold")
     status = fig.text(0.78, 0.80, "", fontsize=11, va="top", family="monospace")
 
+    # Matplotlib hands every drawn figure to ffmpeg, which encodes the MP4 (H.264, plays everywhere).
     writer = FFMpegWriter(fps=fps, codec="h264", extra_args=["-pix_fmt", "yuv420p"])
     indices = range(0, len(t), cfg_video["frame_step"])
     with writer.saving(fig, str(out_path), dpi=100):
+        # For every drawn frame: update the image, the trail, the two dots, the line between them and the error curve.
         for n, i in enumerate(indices):
             img_artist.set_data(load_frame(frames_dir / f"{track['t_ns'][i]}.png", rotation, box_px))
             trail.set_data(slam[: i + 1, 0], slam[: i + 1, 1])
@@ -130,7 +140,9 @@ def process_take(take, config):
     metrics = json.loads((REPO_ROOT / cfg["metrics_json"]).read_text())[name]
     run_name = metrics["representative_run"]
     headline = metrics["runs"][run_name]["drift"][0]            # first entry of drift_fractions
+    # The column prefix in drift_track.csv, for example first50.
     tag = f"first{100 * headline['fraction']:.0f}"
+    # names=True: read the header line, so that the columns can be used by name.
     track = np.genfromtxt(report_dir / "drift_track.csv", delimiter=",", names=True, dtype=None)
     video_info = json.loads((seq_dir / "video_info.json").read_text())
     # Play at the recorded speed: each drawn frame stands for frame_step recorded frames.
@@ -153,6 +165,7 @@ def main():
     parser.add_argument("--take", help="process only this take (default: all)")
     args = parser.parse_args()
     config = yaml.safe_load(open(args.config))
+    # All takes of config.yaml, or only the one named with --take.
     takes = [t for t in config["trajectory"]["takes"] if args.take in (None, t["name"])]
     if not takes:
         raise SystemExit(f"no take named {args.take} in config.yaml")

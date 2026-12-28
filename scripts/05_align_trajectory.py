@@ -77,6 +77,7 @@ def load_slam(path):
 def load_gps(path, vertical):
     """Return t_ns and ENU positions (n x 3) of the frames that have a GPS position."""
     with open(path) as fh:
+        # Keep only the frames that got a GPS position in step 04.
         rows = [r for r in csv.DictReader(fh) if r["gps_flag"] != "none"]
     t_ns = np.array([int(r["t_ns"]) for r in rows], dtype=np.int64)
     enu = np.array([[float(r["e_m"]), float(r["n_m"]), float(r["u_m"])] for r in rows])
@@ -88,6 +89,7 @@ def load_gps(path, vertical):
 
 
 def error_stats(err):
+    # RMSE = root of the mean of the squared errors. It weighs large errors more than the mean does.
     return {"rmse": float(np.sqrt(np.mean(err ** 2))), "mean": float(err.mean()),
             "median": float(np.median(err)), "max": float(err.max())}
 
@@ -102,9 +104,12 @@ def write_tum(path, t_ns, xyz, quat):
 def run_evo(gps_tum, slam_tum, out_txt):
     """evo_ape with Sim(3) Umeyama alignment; returns its scale, rotation, translation and RMSE."""
     evo_ape = Path(sys.executable).parent / "evo_ape"       # installed in the same .venv
+    # First file = reference (GPS), second = estimate (SLAM). --align --correct_scale = Umeyama with
+    # scale. -v makes evo print the transform it found.
     cmd = [str(evo_ape), "tum", str(gps_tum), str(slam_tum), "--align", "--correct_scale", "-v"]
     text = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
     out_txt.write_text(text)
+    # evo answers as text. Pick the numbers out with a pattern for a decimal number (exponent allowed).
     number = r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?"
     rot_block = text.split("Rotation of alignment:")[1].split("Translation of alignment:")[0]
     trans_block = text.split("Translation of alignment:")[1].split("Scale correction:")[0]
@@ -124,17 +129,20 @@ def align_run(run_dir, out_dir, gps_t, gps_enu, n_frames):
     err_3d = np.linalg.norm(aligned - y, axis=1)
     err_h = np.linalg.norm(aligned[:, :2] - y[:, :2], axis=1)   # East-North only
 
+    # Cross-check with evo. GPS has no orientation, so it gets the quaternion "no rotation" (0, 0, 0, 1).
     out_dir.mkdir(parents=True, exist_ok=True)
     write_tum(out_dir / "gps_tum.txt", t, y, np.tile([0.0, 0.0, 0.0, 1.0], (len(t), 1)))
     write_tum(out_dir / "slam_tum.txt", t, x, quat[i_slam])
     evo = run_evo(out_dir / "gps_tum.txt", out_dir / "slam_tum.txt", out_dir / "evo_ape.txt")
 
+    # One row per frame: both positions in East-North-Up metres and the distance between them.
     with open(out_dir / "aligned.csv", "w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(["t_s", "slam_e_m", "slam_n_m", "slam_u_m", "gps_e_m", "gps_n_m", "gps_u_m", "err_3d_m", "err_h_m"])
         for row in zip(t / 1e9, *aligned.T, *y.T, err_3d, err_h):
             w.writerow([f"{row[0]:.9f}"] + [f"{v:.4f}" for v in row[1:]])
 
+    # Total angle of the rotation R, from trace(R) = 1 + 2 cos(angle).
     angle = float(np.degrees(np.arccos(np.clip((np.trace(rot) - 1) / 2, -1, 1))))
     result = {"run": run_dir.name, "pairs": int(len(t)), "frames": int(n_frames), "dropped_copies": int(n_copies),
               "t_first_last_s": [float(t[0] / 1e9), float(t[-1] / 1e9)],
@@ -155,6 +163,7 @@ def plot_overlay(path, take, curves):
     """Check plot: GPS and every aligned run in East-North, and the horizontal error over time."""
     fig, (ax, ax_err) = plt.subplots(1, 2, figsize=(13, 6), gridspec_kw={"width_ratios": [1, 1.2]})
     gps_done = False
+    # Left: every run on top of GPS (GPS is drawn once). Right: the error of every run against time.
     for name, t, aligned, y, err_h in curves:
         if not gps_done:
             ax.plot(y[:, 0], y[:, 1], "k-", lw=2.5, alpha=0.35, label="GPS (frames with a fix)")
@@ -182,6 +191,7 @@ def process_take(take, config):
     seq_dir = REPO_ROOT / config["trajectory"]["frames_dir"] / name
     slam_dir = REPO_ROOT / config["orbslam3"]["results_dir"] / name
     out_root = REPO_ROOT / config["alignment"]["results_dir"] / name
+    # The GPS positions of the frames, the number of frames, and the ORB-SLAM3 runs found for this take.
     gps_t, gps_enu = load_gps(seq_dir / "frame_gps.csv", config["alignment"]["vertical"])
     n_frames = len((seq_dir / "times.txt").read_text().split())
     runs = sorted(p for p in slam_dir.glob("run*") if (p / "CameraTrajectory.txt").exists())
@@ -189,6 +199,7 @@ def process_take(take, config):
     print("run   pairs  copies  scale[m/unit]  angle[deg]  RMSE 3D  RMSE horiz  median h  max h   "
           "| evo scale  evo RMSE  |dR|max   |dt|max[m]")
     rows, curves = [], []
+    # Align each run on its own: every run has its own map and therefore its own scale.
     for run_dir in runs:
         r, t, aligned, y, err_h = align_run(run_dir, out_root / run_dir.name, gps_t, gps_enu, n_frames)
         e3, eh, ev = r["error_3d_m"], r["error_horizontal_m"], r["evo"]
@@ -215,6 +226,7 @@ def main():
     parser.add_argument("--take", help="process only this take (default: all)")
     args = parser.parse_args()
     config = yaml.safe_load(open(args.config))
+    # All takes of config.yaml, or only the one named with --take.
     takes = [t for t in config["trajectory"]["takes"] if args.take in (None, t["name"])]
     if not takes:
         raise SystemExit(f"no take named {args.take} in config.yaml")

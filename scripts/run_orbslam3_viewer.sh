@@ -20,12 +20,15 @@
 # speed of scripts/run_orbslam3.sh (see the wall time in summary.txt).
 # Output (not a result, gitignored): data/processed/viewer_demo/<take>/
 # with console.log and KeyFrameTrajectory.txt (keyframes only).
+# Stop at the first error (-e), at an unset variable (-u), and when any part of a pipe fails (pipefail).
 set -euo pipefail
 
+# The repository root, wherever the script is started from.
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 cd "$REPO"
 TAKE=${1:?usage: bash scripts/run_orbslam3_viewer.sh <take>}
 
+# Paths from config.yaml (read with the project's Python), as in scripts/run_orbslam3.sh.
 cfg() { "$REPO/.venv/bin/python" -c "import yaml; c = yaml.safe_load(open('config.yaml')); print($1)"; }
 ORB=$REPO/$(cfg "c['orbslam3']['root']")
 VOC=$REPO/$(cfg "c['orbslam3']['vocabulary']")
@@ -51,6 +54,7 @@ rm -f KeyFrameTrajectory.txt
 echo "take $TAKE: $(wc -l < "$SEQ/times.txt") frames, viewer on DISPLAY=$DISPLAY"
 echo "Two windows open after the vocabulary is loaded (about 10 s). Console output: $OUT/console.log"
 status=0
+# Arguments: vocabulary, camera settings, sequence folder (mono_tum looks for rgb.txt in it).
 "$ORB/Examples/Monocular/mono_tum" "$VOC" "$CAM_YAML" "$SEQ" > console.log 2>&1 || status=$?
 
 # With the viewer on, ORB-SLAM3 crashes while the process exits, after the file
@@ -62,5 +66,6 @@ if [ "$status" -ne 0 ]; then
     echo "ERROR: mono_tum failed with exit code $status; last lines of console.log:"; tail -20 console.log; exit 1
   fi
 fi
+# Show the lines of the log that matter: initialisation, loops, merges, timing.
 grep -E "New Map created|Loop detected|Merge detected|tracking time" console.log || true
 echo "keyframes: $(wc -l < KeyFrameTrajectory.txt)"
