@@ -1193,3 +1193,16 @@ for every Python file the parsed program (`ast.dump`) is identical before
 and after, and for the bash files the non-comment lines are identical and
 `bash -n` passes. `docs/STUDY_GUIDE.pdf` rebuilt, because its code excerpts
 carry the scripts' line numbers; it also names the demonstration window now.
+
+### Commands file
+
+`docs/COMMANDS.md`: what to type when asked to run something by hand, with a
+short explanation of each command and its output. Every command in it was
+run in the WSL clone today (after `git pull` there, now at the same commit
+as the Windows checkout). Measured: step 04 2 s, step 05 3 s, step 06 7 s on
+test03a, all with the same numbers as before. After these re-runs git lists
+the CSV files (line endings only) and the figure PDFs (6 bytes, the creation
+date) as modified; the PNGs, `metrics.json` and the sync files are
+byte-identical. Ctrl+C in the terminal ends a viewer run and leaves no
+`mono_tum` process (tested by sending the same signal after 30 s). Not timed:
+a complete viewer run, step 07, the calibration steps, the public test.
